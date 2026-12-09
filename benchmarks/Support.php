@@ -151,7 +151,11 @@ function renderText(array $report): string
         $lines[] = sprintf('%-30s %10.3f %10.3f %10.3f %10.3f %10.3f %12.0f', $case['name'], $case['mean_us'], $case['p50_us'], $case['p95_us'], $case['p99_us'], $case['max_us'], $case['serial_iterations_per_second']);
     }
     $lines[] = '';
-    $lines[] = 'In-process CLI microbenchmark; excludes HTTP, I/O, process startup and autoload.';
-    $lines[] = 'Latency includes callback/timer overhead; serial it/s also includes sample recording.';
+    foreach ($report['notes'] ?? [
+        'In-process CLI microbenchmark; excludes HTTP, I/O, process startup and autoload.',
+        'Latency includes callback/timer overhead; serial it/s also includes sample recording.',
+    ] as $note) {
+        $lines[] = $note;
+    }
     return implode(PHP_EOL, $lines) . PHP_EOL;
 }

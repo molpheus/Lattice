@@ -35,7 +35,7 @@ final class Router
     public function compile(): self
     {
         $this->compiled = false;
-        $this->app->compile();
+        $this->app->plans();
         foreach ($this->routes as $route) {
             $route->validate($this->app);
         }

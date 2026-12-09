@@ -2,6 +2,7 @@
 /.tools/
 /.phpunit.cache/
 /benchmark-results/
+/generated/
 
 # Local comparison applications and their Docker build context.
 /benchmarks/laravel/

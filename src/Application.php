@@ -4,6 +4,10 @@ declare(strict_types=1);
 
 namespace Lattice;
 
+use Lattice\Compiler\Fingerprint;
+use Lattice\Compiler\PhpCompiler;
+use Lattice\Compiler\PlanCache;
+use Lattice\Exception\CacheException;
 use Lattice\Exception\DefinitionException;
 
 final class Application
@@ -72,8 +76,15 @@ final class Application
         return $this->intents[$name];
     }
 
-    public function compile(): self
+    public function compile(?string $cacheFile = null): self
     {
+        if ($cacheFile !== null) {
+            try {
+                return $this->loadCompiled($cacheFile);
+            } catch (CacheException) {
+                return $this->build($cacheFile);
+            }
+        }
         // Discard earlier plans even if rebuilding subsequently fails.
         $this->plans = null;
         $plans = [];
@@ -83,6 +94,43 @@ final class Application
         }
         $this->plans = $plans;
         return $this;
+    }
+
+    /** Compile all Intents, persist direct PHP calls, and activate them. */
+    public function build(string $file): self
+    {
+        $this->compile();
+        try {
+            $fingerprint = Fingerprint::calculate($this->intents, $this->operations, $this->resources, false);
+            $sourceFingerprint = Fingerprint::calculate($this->intents, $this->operations, $this->resources);
+            $source = (new PhpCompiler())->generate($this->plans, $fingerprint, $sourceFingerprint);
+            $cache = new PlanCache();
+            $cache->write($file, $source);
+            $this->plans = $cache->load($file, $fingerprint, $this->intents, $this->operations, $this->resources, $sourceFingerprint);
+        } catch (\Throwable $error) {
+            $this->plans = null;
+            throw $error;
+        }
+        return $this;
+    }
+
+    /** Strict loading: missing, corrupt or stale plans fail instead of rebuilding. */
+    public function loadCompiled(string $file, bool $verifySources = true): self
+    {
+        $this->plans = null;
+        $fingerprint = Fingerprint::calculate($this->intents, $this->operations, $this->resources, false);
+        $sourceFingerprint = $verifySources ? Fingerprint::calculate($this->intents, $this->operations, $this->resources) : null;
+        $this->plans = (new PlanCache())->load($file, $fingerprint, $this->intents, $this->operations, $this->resources, $sourceFingerprint);
+        return $this;
+    }
+
+    /** @return array<string, ExecutionPlan> */
+    public function plans(): array
+    {
+        if ($this->plans === null) {
+            $this->compile();
+        }
+        return $this->plans;
     }
 
     public function plan(string $intent): ExecutionPlan

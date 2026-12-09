@@ -11,9 +11,10 @@ final class Command
     {
         if ($arguments === [] || in_array('--help', $arguments, true) || $arguments === ['help']) {
             echo <<<'HELP'
-Lattice template generator
+Lattice development commands
 
 Usage:
+  php bin/lattice build [--bootstrap=bootstrap.php] [--output=generated/plans.php]
   php bin/lattice make:feature <name> [options]
   php bin/lattice make:page <name> [options]
 
@@ -22,6 +23,8 @@ Examples:
   php bin/lattice make:page Dashboard --title="ダッシュボード"
 
 Options:
+  --bootstrap=<file> Application returning PHP file (build only)
+  --output=<file>    Generated plan file (build only)
   --directory=<path>  Parent output directory (relative to current directory)
                      Default: application/Features or application/Pages
   --namespace=<name> Base namespace (default: App\Features or App\Pages)
@@ -39,6 +42,9 @@ HELP;
 
         try {
             $command = array_shift($arguments);
+            if ($command === 'build') {
+                return (new BuildCommand())->run($arguments);
+            }
             if (!in_array($command, ['make:feature', 'make:page'], true)) {
                 throw new \InvalidArgumentException("Unknown command: {$command}. Use --help.");
             }
@@ -88,7 +94,7 @@ HELP;
         } catch (\InvalidArgumentException $error) {
             fwrite(STDERR, $error->getMessage() . PHP_EOL);
             return 2;
-        } catch (\RuntimeException $error) {
+        } catch (\Throwable $error) {
             fwrite(STDERR, $error->getMessage() . PHP_EOL);
             return 1;
         }

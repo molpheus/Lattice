@@ -6,9 +6,9 @@
 Intentに必要な入力と最終出力を宣言すると、Plannerが必要なOperationを逆引きし、同期実行します。
 HTTP、MVC、ORM、DIコンテナには依存しません。
 
-現在は **Phase 1の実行可能なMVPに、基本HTTPアダプターを追加した段階** です。
-依存検証、メモリ上の実行計画、GET/HEADの経路照合・入力変換・JSON応答を備えています。
-PHPコード生成、Constraint、Effect、CLIアダプターは未実装です。
+現在は **Phase 2までの実行エンジンに、基本HTTPアダプターを追加した段階** です。
+依存検証、実行計画のPHPコード生成・永続キャッシュ、GET/HEADの経路照合・入力変換・JSON/HTML応答を備えています。
+Constraint、Effect、業務Intentを起動するCLIアダプターは未実装です。
 開発用CLIから機能・ページのひな形を生成できます。
 
 ## 実行環境
@@ -20,6 +20,7 @@ PHPコード生成、Constraint、Effect、CLIアダプターは未実装です�
 ```sh
 php examples/profile.php
 php tests/run.php
+php tests/compiler.php
 php tests/benchmarks.php
 php tests/http.php
 php tests/console.php
@@ -123,7 +124,7 @@ publicなインスタンスメソッドに限定します。スカラー、union
 `compile()` は全Intentを検証し、メモリ上に計画を保持します。未コンパイルの状態では
 `plan()` / `run()` が初回にコンパイルします。定義や登録を変更するとキャッシュを破棄します。
 リフレクションは登録・定義時に使い、計画の実行中はメソッドを直接呼びます。
-ディスクへのキャッシュやPHPコード生成を行うビルドコマンドは、今後のPhase 2の範囲です。
+`build()` ではこの計画を直接呼び出しのPHPへ変換し、`loadCompiled()` で別のプロセスから再利用できます。
 
 ```php
 $plan = $app->plan('user.profile');
@@ -134,6 +135,38 @@ foreach ($plan->steps as $step) {
 
 取得済みの計画は定義のスナップショットです。その後アプリケーションの定義を変更しても
 既存の計画は変化しません。最新の定義を使う場合は再び `plan()` / `run()` を呼びます。
+
+## PHPコード生成と永続キャッシュ
+
+Applicationを返すPHPファイルを指定してビルドします。まず付属の例で確認できます。
+
+```sh
+php bin/lattice build --bootstrap=examples/bootstrap.php --output=generated/plans.php
+php examples/compiled.php
+# {"value":42}
+```
+
+自分のアプリでは `bootstrap.php` に明示登録とIntent定義を記述し、Applicationを返します。
+
+```php
+// 本番：ビルド済みの計画を厳密に読み込む。
+$app = require __DIR__ . '/bootstrap.php';
+$app->loadCompiled(__DIR__ . '/generated/plans.php');
+
+// 開発：キャッシュが欠落・古い・破損していれば再生成する。
+// $app->compile(__DIR__ . '/generated/plans.php');
+```
+
+生成コードは依存解決済みの順番でOperationを呼び出します。Operationや接続オブジェクトの状態は
+保存せず、実行時のApplicationから受け取ります。入力検証とContextの分離は維持します。
+既定では定義・対象ソース・PHPのmajor/minorバージョンが変わるとキャッシュを無効化し、
+`loadCompiled()` は不一致を例外にします。HTTPルーターも読み込んだ計画を利用できます。
+
+登録時のリフレクションと読み込み時のソース・整合性確認は実行時にも行います。
+小さなグラフでは、この確認コストが通常の依存解析より大きくなる場合があります。
+ソースを固定したリリースでは `loadCompiled($file, verifySources: false)` でソース内容の照合を省き、
+型・依存契約と生成ファイルの整合性を確認するモードも利用できます。
+詳しい契約とデプロイ手順は [docs/compiler.md](docs/compiler.md) を参照してください。
 
 ## 状態とエラー
 
@@ -181,6 +214,7 @@ Operationにリクエスト固有の状態を保存せず、Factを変更しな�
 - `DefinitionException`：不正なシグネチャ、重複登録、未定義Intentなど
 - `PlanningException`：依存不足、循環、曖昧な生成元、入力とリソースの衝突
 - `InputException`：実行時入力の欠落、重複、型の曖昧さ、未宣言入力
+- `CacheException`：生成計画の欠落、不一致、破損、書き込み失敗
 
 Operation内の例外はそのまま呼び出し元に伝わり、以降のOperationは実行しません。
 PHPコードの副作用を抑制する機構はまだありません。現段階ではドライラン、認可、
@@ -191,7 +225,7 @@ PHPコードの副作用を抑制する機構はまだありません。現段�
 | 段階 | 内容 | 状態 |
 | --- | --- | --- |
 | Phase 1 | Intent、Fact、Operation、Context、明示登録、同期実行 | 実装済み |
-| Phase 2 | 依存検証、計画キャッシュ、PHPコード生成 | 依存検証とメモリ内キャッシュのみ実装済み |
+| Phase 2 | 依存検証、計画キャッシュ、PHPコード生成 | 実装済み（ビルドCLI・永続化・変更検出を含む） |
 | Phase 3 | Constraint、Effect、トランザクション、シミュレーション | 未実装 |
 | Phase 4 | HTTP、CLI、JSON、DBアダプター | HTTP GET/HEAD・JSON・基本エラー応答を実装。CLI・DBは未実装 |
 | Phase 5 | テンプレート生成、Inspector、Mermaid、静的解析、変更影響の検出 | テンプレート生成と計画のステップ参照を実装。その他は未実装 |
@@ -231,6 +265,7 @@ Composer経由でインストールしたプロジェクトでは `php vendor/bi
 ```sh
 php benchmarks/run.php
 php benchmarks/run.php --iterations=10000 --warmup=1000 --format=json
+php benchmarks/compiled.php --iterations=10000 --warmup=1000
 # Composerの場合
 composer bench -- --iterations=10000 --warmup=1000
 ```

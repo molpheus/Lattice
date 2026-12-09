@@ -11,6 +11,27 @@ php benchmarks/run.php --iterations=50000 --warmup=5000 --format=json > result.j
 composer bench -- --iterations=50000 --warmup=5000
 ```
 
+## Phase 2の生成PHPと比較する
+
+```sh
+php benchmarks/compiled.php --iterations=10000 --warmup=1000
+php benchmarks/compiled.php --iterations=10000 --warmup=1000 --format=json
+composer bench:compiled -- --iterations=10000 --warmup=1000
+```
+
+同じsingle・diamondの処理を、通常の計画と生成PHPで比較します。
+`*.run` はコンパイル・ロード済みのApplicationの実行だけを計測します。
+`*.bootstrap` はクラスがロード済みの状態からApplicationを新しく構築し、通常の計画構築または
+生成計画の厳密な読み込みを行って結果を生成するまでを含めます。
+後者では登録時のリフレクション、フィンガープリント・チェックサム検証、ファイルI/Oも含みます。
+PHPプロセス自体の起動、HTTP、実アプリの外部I/Oは含みません。
+
+事前に一時ファイルへビルドし、読み込み時の再生成は行いません。終了時に一時ファイルを削除します。
+`compiled-contracts.bootstrap` はソース内容の照合を省き、型・依存契約と生成ファイルの整合性を確認します。
+10ケースを出力し、JSONの `includes_bootstrap` で計測範囲を区別できます。
+小さなグラフでは、読み込み時の確認により `compiled.bootstrap` が通常構築より遅くなる場合があります。
+温まった実行だけの値をリクエスト全体の改善率として扱わず、実際の利用形態で評価してください。
+
 `--iterations` は各ケースの計測回数（1〜1,000,000、既定10,000）、
 `--warmup` は各ケースの事前実行回数（0〜1,000,000、既定1,000）です。
 `--format=text|json` で形式を指定します。`--help` でオプションを表示します。

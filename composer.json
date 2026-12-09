@@ -12,8 +12,9 @@
     },
     "bin": ["bin/lattice"],
     "scripts": {
-        "test": ["@php tests/run.php", "@php tests/benchmarks.php", "@php tests/http.php", "@php tests/console.php"],
+        "test": ["@php tests/run.php", "@php tests/compiler.php", "@php tests/benchmarks.php", "@php tests/http.php", "@php tests/console.php"],
         "example": "@php examples/profile.php",
-        "bench": "@php benchmarks/run.php"
+        "bench": "@php benchmarks/run.php",
+        "bench:compiled": "@php benchmarks/compiled.php"
     }
 }
