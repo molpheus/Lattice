@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Lattice\Compiler;
 
 use Lattice\ExecutionPlan;
+use Lattice\ConstraintDefinition;
 
 /** Emit direct PHP method calls, with no per-step dependency lookup at runtime. */
 final class PhpCompiler
@@ -23,7 +24,7 @@ final class PhpCompiler
             $source .= "            'inputs' => " . var_export($plan->inputs, true) . ",\n";
             $source .= "            'output' => " . var_export($plan->output, true) . ",\n";
             $source .= "            'steps' => " . var_export(array_map(static fn ($step): string => $step->id(), $plan->steps), true) . ",\n";
-            $source .= "            'execute' => static function (array \$operations, array \$resources, array \$inputs): object {\n";
+            $source .= "            'execute' => static function (array \$operations, array \$resources, array \$inputs, ?\\Lattice\\Effects\\EffectBuffer \$effects): object {\n";
             $source .= '                $context = \\Lattice\\Context::fromInputs(' . var_export($plan->inputs, true) . ", \$inputs);\n";
             $expressions = [];
             foreach ($plan->inputs as $input) {
@@ -34,8 +35,15 @@ final class PhpCompiler
             }
             foreach ($plan->steps as $index => $step) {
                 $arguments = array_map(static fn (string $type): string => $expressions[$type], $step->dependencies);
+                $call = '$operations[' . var_export($step->id(), true) . ']->' . $step->method . '(' . implode(', ', $arguments) . ')';
+                if ($step instanceof ConstraintDefinition) {
+                    $source .= '                $decision' . $index . ' = ' . $call . ";\n";
+                    $source .= '                $decision' . $index . '->assertAllowed(' . var_export($step->type(), true) . ");\n";
+                    continue;
+                }
                 $variable = '$fact' . $index;
-                $source .= '                ' . $variable . ' = $operations[' . var_export($step->id(), true) . ']->' . $step->method . '(' . implode(', ', $arguments) . ");\n";
+                $expression = $step->outcome ? '$effects->accept(' . $call . ', ' . var_export($step->output, true) . ')' : $call;
+                $source .= '                ' . $variable . ' = ' . $expression . ";\n";
                 $expressions[$step->output] = $variable;
             }
             $source .= '                return ' . $expressions[$plan->output] . ";\n            },\n        ],\n";

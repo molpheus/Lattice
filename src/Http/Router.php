@@ -7,6 +7,7 @@ namespace Lattice\Http;
 use Lattice\Application;
 use Lattice\Exception\DefinitionException;
 use Lattice\Exception\InputException;
+use Lattice\Exception\ConstraintViolation;
 
 /** A small GET/HEAD JSON adapter. Authentication and sessions are separate concerns. */
 final class Router
@@ -50,6 +51,8 @@ final class Router
                 $this->compile();
             }
             $response = $this->dispatch($request);
+        } catch (ConstraintViolation) {
+            $response = Json::response(['error' => 'Forbidden.'], 403);
         } catch (InputException) {
             $response = Json::response(['error' => 'Invalid input.'], 422);
         } catch (\Throwable) {

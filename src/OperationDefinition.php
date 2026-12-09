@@ -10,12 +10,14 @@ use Lattice\Exception\DefinitionException;
 /** Registration-time metadata. Reflection is not used during plan execution. */
 final readonly class OperationDefinition
 {
-    /** @param list<string> $dependencies */
+    /** @param list<string> $dependencies @param list<class-string> $requires */
     private function __construct(
         public object $target,
         public string $method,
         public string $output,
         public array $dependencies,
+        public array $requires,
+        public bool $outcome,
     ) {
     }
 
@@ -25,36 +27,39 @@ final readonly class OperationDefinition
     }
 
     /** @return list<self> */
-    public static function discover(object $target): array
+    public static function discover(object $target, bool $allowEmpty = false): array
     {
         $definitions = [];
         foreach ((new \ReflectionObject($target))->getMethods() as $method) {
-            if ($method->getAttributes(Operation::class) === []) {
+            $attributes = $method->getAttributes(Operation::class);
+            if ($attributes === []) {
                 continue;
             }
 
             $id = $target::class . '::' . $method->getName();
-            if (!$method->isPublic() || $method->isStatic() || $method->returnsReference() || $method->isConstructor() || $method->isDestructor()) {
-                throw new DefinitionException("Operation {$id} must be a public, non-static method without reference returns.");
+            $dependencies = MethodSignature::dependencies($method, $id);
+            $attribute = $attributes[0]->newInstance();
+            $return = Type::fromReflection($method->getReturnType(), "{$id} return");
+            $outcome = $return === Outcome::class;
+            if ($outcome !== ($attribute->produces !== null)) {
+                throw new DefinitionException("{$id}: Outcome returns require #[Operation(produces: FactType::class)]; produces is only valid for Outcome returns.");
             }
-
-            $dependencies = [];
-            foreach ($method->getParameters() as $parameter) {
-                if ($parameter->isVariadic() || $parameter->isPassedByReference() || $parameter->isOptional()) {
-                    throw new DefinitionException("{$id}: optional, variadic and reference parameters are unsupported.");
-                }
-                $dependencies[] = Type::fromReflection($parameter->getType(), "{$id} parameter \${$parameter->getName()}");
+            $output = $outcome ? Type::canonical($attribute->produces) : $return;
+            if ($output === Outcome::class) {
+                throw new DefinitionException("{$id}: produces must name the Outcome payload type, not Outcome itself.");
             }
 
             $definitions[] = new self(
                 $target,
                 $method->getName(),
-                Type::fromReflection($method->getReturnType(), "{$id} return"),
+                $output,
                 $dependencies,
+                MethodSignature::requirements($attribute->requires),
+                $outcome,
             );
         }
 
-        if ($definitions === []) {
+        if ($definitions === [] && !$allowEmpty) {
             throw new DefinitionException($target::class . ' has no #[Operation] methods.');
         }
 

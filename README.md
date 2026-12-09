@@ -6,9 +6,9 @@
 Intentに必要な入力と最終出力を宣言すると、Plannerが必要なOperationを逆引きし、同期実行します。
 HTTP、MVC、ORM、DIコンテナには依存しません。
 
-現在は **Phase 2までの実行エンジンに、基本HTTPアダプターを追加した段階** です。
-依存検証、実行計画のPHPコード生成・永続キャッシュ、GET/HEADの経路照合・入力変換・JSON/HTML応答を備えています。
-Constraint、Effect、業務Intentを起動するCLIアダプターは未実装です。
+現在は **Phase 3までの実行エンジンに、基本HTTPアダプターを追加した段階** です。
+依存検証、PHPコード生成・永続キャッシュ、Constraint、Effect、トランザクション、シミュレーションと
+GET/HEADのJSON/HTML応答を備えています。業務Intentを起動するCLIアダプターは未実装です。
 開発用CLIから機能・ページのひな形を生成できます。
 
 ## 実行環境
@@ -21,6 +21,7 @@ Constraint、Effect、業務Intentを起動するCLIアダプターは未実装�
 php examples/profile.php
 php tests/run.php
 php tests/compiler.php
+php tests/phase3.php
 php tests/benchmarks.php
 php tests/http.php
 php tests/console.php
@@ -129,7 +130,7 @@ publicなインスタンスメソッドに限定します。スカラー、union
 ```php
 $plan = $app->plan('user.profile');
 foreach ($plan->steps as $step) {
-    echo $step->id() . ' -> ' . $step->output . PHP_EOL;
+    echo $step->id() . ($step instanceof \Lattice\ConstraintDefinition ? ' [constraint]' : ' -> ' . $step->output) . PHP_EOL;
 }
 ```
 
@@ -168,6 +169,54 @@ $app->loadCompiled(__DIR__ . '/generated/plans.php');
 型・依存契約と生成ファイルの整合性を確認するモードも利用できます。
 詳しい契約とデプロイ手順は [docs/compiler.md](docs/compiler.md) を参照してください。
 
+## 制約・副作用・シミュレーション
+
+`#[Constraint]` のメソッドは `Decision` を返し、IntentまたはOperationの成立条件になります。
+Intentに指定した制約は、結果が入力やリソースから得られる場合も省略しません。
+データ取得前の認証が必要な場合は、そのOperation自体に `#[Operation(requires: [Authenticated::class])]`
+を指定します。制約の依存不足や循環もビルド時に検出します。
+
+副作用を宣言するOperationは、生成するFact型を明示します。
+
+```php
+#[Operation(produces: User::class)]
+public function execute(RegistrationInput $input): \Lattice\Outcome
+{
+    $user = new User($input->name, $input->email);
+    return \Lattice\Outcome::of($user)
+        ->effect(new SaveUser($user))
+        ->effect(new QueueWelcomeMail($user));
+}
+```
+
+ハンドラーは `$app->effect(SaveUser::class, $handler)` で明示登録します。
+すべての制約とOperationが成功してから、ハンドラーの存在を全件確認し、宣言順に実行します。
+`$app->transaction(new PdoTransactionManager($pdo))` を指定すると、同じPDO接続上の
+書き込みをコミット・ロールバックできます。メール送信要求は同じDBのOutboxへ保存する構成を使います。
+
+```php
+$result = $app->simulate('user.register')
+    ->with(new RegistrationInput('Alice', 'alice@example.com'))
+    ->run();
+$result->assertOutput(User::class)
+    ->assertEffect(SaveUser::class)
+    ->assertNoEffectsExecuted();
+```
+
+シミュレーションでも制約と入力を検証し、EffectハンドラーとTransactionManagerは呼びません。
+`replace(ResourceType::class, $fake)` で登録済みリソースを差し替えられます。
+生成PHPでも同じ実行境界を使います。
+
+```sh
+php examples/simulation.php
+php bin/lattice build --bootstrap=examples/registration-bootstrap.php --output=generated/registration.php
+php examples/simulation.php generated/registration.php
+# PDO SQLiteを有効にして実行
+php examples/registration.php generated/registration.php
+```
+
+詳細と実行保証の範囲は [docs/constraints-effects.md](docs/constraints-effects.md) を参照してください。
+
 ## 状態とエラー
 
 ### HTTPとの接続
@@ -194,15 +243,16 @@ $http->handle(Request::fromGlobals())->send();
 ```
 
 結果はJSONへ変換します。HEADにも対応し、存在しない経路は404、GET/HEAD以外のメソッドは
-405（Allow付き）、入力変換やIntent入力の不備は422、予期しない例外は詳細を隠して500を返します。
+405（Allow付き）、入力変換やIntent入力の不備は422、制約の拒否は403、予期しない例外は詳細を隠して500を返します。
 経路の定義不備は `compile()` で検出できます。`handle()` の初回にも自動コンパイルします。
 同じ形のGET経路の重複と、Intent入力に一致しないバインドを拒否します。
 
 `->output(static fn (ResultType $result): Response => ...)` を指定すると、Intentの結果から
 HTMLなどの独自レスポンスを生成できます。指定しなければJSONを返します。
 
-このアダプターはGET/HEADの公開JSON API用の最小実装です。POST本文の解析、セッション、
-認証・認可、CORS、CSRF、レート制限、任意のエラー応答のカスタマイズは未実装です。
+このアダプターはGET/HEADのJSON/HTML用の最小実装です。POST本文の解析、セッション、
+認証・認可の判定をConstraintで組み込めます。認証方式そのもの、CORS、CSRF、レート制限、
+任意のエラー応答のカスタマイズは未実装です。
 
 ### Contextと実行エラー
 
@@ -215,10 +265,14 @@ Operationにリクエスト固有の状態を保存せず、Factを変更しな�
 - `PlanningException`：依存不足、循環、曖昧な生成元、入力とリソースの衝突
 - `InputException`：実行時入力の欠落、重複、型の曖昧さ、未宣言入力
 - `CacheException`：生成計画の欠落、不一致、破損、書き込み失敗
+- `ConstraintViolation`：制約の拒否。HTTPでは理由を隠して403を返す
+- `EffectException`：ハンドラーの不足、副作用やトランザクションの失敗
 
-Operation内の例外はそのまま呼び出し元に伝わり、以降のOperationは実行しません。
-PHPコードの副作用を抑制する機構はまだありません。現段階ではドライラン、認可、
-トランザクション、再試行、外部書き込みの巻き戻しを提供しません。
+Operation内の例外はそのまま呼び出し元に伝わり、後続の処理と宣言された副作用は実行しません。
+Effectハンドラーの失敗はEffectExceptionに包み、元の例外を保持します。
+PHPメソッド内の任意のI/Oを禁止する仕組みはありません。副作用をEffectとして宣言し、
+シミュレーションでは必要なリソースも差し替えてください。自動再試行や外部システム全体の
+ロールバックは提供しません。
 
 ## 実装範囲と次の段階
 
@@ -226,7 +280,7 @@ PHPコードの副作用を抑制する機構はまだありません。現段�
 | --- | --- | --- |
 | Phase 1 | Intent、Fact、Operation、Context、明示登録、同期実行 | 実装済み |
 | Phase 2 | 依存検証、計画キャッシュ、PHPコード生成 | 実装済み（ビルドCLI・永続化・変更検出を含む） |
-| Phase 3 | Constraint、Effect、トランザクション、シミュレーション | 未実装 |
+| Phase 3 | Constraint、Effect、トランザクション、シミュレーション | 実装済み（PDOトランザクションとOutbox書き込み例を含む） |
 | Phase 4 | HTTP、CLI、JSON、DBアダプター | HTTP GET/HEAD・JSON・基本エラー応答を実装。CLI・DBは未実装 |
 | Phase 5 | テンプレート生成、Inspector、Mermaid、静的解析、変更影響の検出 | テンプレート生成と計画のステップ参照を実装。その他は未実装 |
 | Phase 6 | 非同期I/O、ワーカー、分散実行 | 未実装 |

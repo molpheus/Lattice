@@ -9,6 +9,9 @@ use Lattice\Compiler\PhpCompiler;
 use Lattice\Compiler\PlanCache;
 use Lattice\Exception\CacheException;
 use Lattice\Exception\DefinitionException;
+use Lattice\Effects\EffectExecutor;
+use Lattice\Effects\TransactionManager;
+use Lattice\Testing\Simulation;
 
 final class Application
 {
@@ -16,6 +19,11 @@ final class Application
     private array $intents = [];
     /** @var array<string, OperationDefinition> */
     private array $operations = [];
+    /** @var array<class-string, ConstraintDefinition> */
+    private array $constraints = [];
+    /** @var array<class-string, \Closure> */
+    private array $effectHandlers = [];
+    private ?TransactionManager $transaction = null;
     /** @var array<class-string, object> */
     private array $resources = [];
     /** @var array<string, ExecutionPlan>|null */
@@ -24,17 +32,30 @@ final class Application
     public function register(object|string ...$operations): self
     {
         $definitions = $this->operations;
+        $constraints = $this->constraints;
         foreach ($operations as $operation) {
             $target = is_string($operation) ? Type::instantiate($operation) : $operation;
-            foreach (OperationDefinition::discover($target) as $definition) {
+            $discovered = OperationDefinition::discover($target, true);
+            $guards = ConstraintDefinition::discover($target);
+            if ($discovered === [] && $guards === []) {
+                throw new DefinitionException($target::class . ' has no #[Operation] or #[Constraint] methods.');
+            }
+            foreach ($discovered as $definition) {
                 if (isset($definitions[$definition->id()])) {
                     throw new DefinitionException("Operation {$definition->id()} is already registered.");
                 }
                 $definitions[$definition->id()] = $definition;
             }
+            foreach ($guards as $guard) {
+                if (isset($constraints[$guard->type()])) {
+                    throw new DefinitionException("Constraint {$guard->type()} is already registered.");
+                }
+                $constraints[$guard->type()] = $guard;
+            }
         }
 
         $this->operations = $definitions;
+        $this->constraints = $constraints;
         $this->plans = null;
         return $this;
     }
@@ -76,6 +97,30 @@ final class Application
         return $this->intents[$name];
     }
 
+    public function effect(string $type, callable $handler): self
+    {
+        $type = Type::canonical($type);
+        $reflection = new \ReflectionClass($type);
+        if ($reflection->isInterface() || $reflection->isAbstract() || isset($this->effectHandlers[$type])) {
+            throw new DefinitionException("Effect {$type} needs a concrete class and exactly one handler.");
+        }
+        $this->effectHandlers[$type] = \Closure::fromCallable($handler);
+        $this->plans = null;
+        return $this;
+    }
+
+    public function transaction(TransactionManager $manager): self
+    {
+        $this->transaction = $manager;
+        $this->plans = null;
+        return $this;
+    }
+
+    public function simulate(string $intent): Simulation
+    {
+        return new Simulation($this->plan($intent));
+    }
+
     public function compile(?string $cacheFile = null): self
     {
         if ($cacheFile !== null) {
@@ -89,8 +134,9 @@ final class Application
         $this->plans = null;
         $plans = [];
         $planner = new Planner();
+        $effectExecutor = $this->effectExecutor();
         foreach ($this->intents as $name => $intent) {
-            $plans[$name] = $planner->compile($intent, array_values($this->operations), $this->resources);
+            $plans[$name] = $planner->compile($intent, array_values($this->operations), $this->resources, $this->constraints, $effectExecutor);
         }
         $this->plans = $plans;
         return $this;
@@ -101,12 +147,12 @@ final class Application
     {
         $this->compile();
         try {
-            $fingerprint = Fingerprint::calculate($this->intents, $this->operations, $this->resources, false);
-            $sourceFingerprint = Fingerprint::calculate($this->intents, $this->operations, $this->resources);
+            $fingerprint = Fingerprint::calculate($this->intents, $this->operations, $this->resources, false, $this->constraints);
+            $sourceFingerprint = Fingerprint::calculate($this->intents, $this->operations, $this->resources, true, $this->constraints);
             $source = (new PhpCompiler())->generate($this->plans, $fingerprint, $sourceFingerprint);
             $cache = new PlanCache();
             $cache->write($file, $source);
-            $this->plans = $cache->load($file, $fingerprint, $this->intents, $this->operations, $this->resources, $sourceFingerprint);
+            $this->plans = $cache->load($file, $fingerprint, $this->intents, $this->operations, $this->resources, $sourceFingerprint, $this->constraints, $this->effectExecutor());
         } catch (\Throwable $error) {
             $this->plans = null;
             throw $error;
@@ -118,9 +164,9 @@ final class Application
     public function loadCompiled(string $file, bool $verifySources = true): self
     {
         $this->plans = null;
-        $fingerprint = Fingerprint::calculate($this->intents, $this->operations, $this->resources, false);
-        $sourceFingerprint = $verifySources ? Fingerprint::calculate($this->intents, $this->operations, $this->resources) : null;
-        $this->plans = (new PlanCache())->load($file, $fingerprint, $this->intents, $this->operations, $this->resources, $sourceFingerprint);
+        $fingerprint = Fingerprint::calculate($this->intents, $this->operations, $this->resources, false, $this->constraints);
+        $sourceFingerprint = $verifySources ? Fingerprint::calculate($this->intents, $this->operations, $this->resources, true, $this->constraints) : null;
+        $this->plans = (new PlanCache())->load($file, $fingerprint, $this->intents, $this->operations, $this->resources, $sourceFingerprint, $this->constraints, $this->effectExecutor());
         return $this;
     }
 
@@ -148,5 +194,10 @@ final class Application
     public function run(string $intent, object ...$inputs): object
     {
         return $this->plan($intent)->execute(...$inputs);
+    }
+
+    private function effectExecutor(): EffectExecutor
+    {
+        return new EffectExecutor($this->effectHandlers, $this->transaction);
     }
 }

@@ -45,7 +45,8 @@ final class BuildCommand
         $app->build($options['output']);
         printf("Built %d Intent plan(s): %s\n", count($app->plans()), $options['output']);
         foreach ($app->plans() as $name => $plan) {
-            printf("  %s: %d Operation(s) -> %s\n", $name, count($plan->steps), $plan->output);
+            $guards = count(array_filter($plan->steps, static fn ($step): bool => $step instanceof \Lattice\ConstraintDefinition));
+            printf("  %s: %d Operation(s), %d Constraint(s) -> %s\n", $name, count($plan->steps) - $guards, $guards, $plan->output);
         }
         return 0;
     }

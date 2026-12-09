@@ -11,6 +11,8 @@ final class Intent
     /** @var list<string> */
     private array $inputs = [];
     private ?string $output = null;
+    /** @var list<class-string> */
+    private array $requirements = [];
 
     /** @internal Obtain definitions through Application::intent(). */
     public function __construct(
@@ -40,6 +42,19 @@ final class Intent
         $this->output = Type::canonical($type);
         ($this->onChange)();
         return $this;
+    }
+
+    public function require(string ...$constraints): self
+    {
+        $this->requirements = MethodSignature::requirements([...$this->requirements, ...$constraints]);
+        ($this->onChange)();
+        return $this;
+    }
+
+    /** @return list<class-string> */
+    public function requirements(): array
+    {
+        return $this->requirements;
     }
 
     /** @return list<string> */

@@ -241,7 +241,7 @@ $tests['missing, malformed, version-mismatched and corrupt caches fail closed'] 
     $file = $temp . '/corrupt.php';
     application()->build($file);
     $source = file_get_contents($file);
-    replaceArtifact($file, str_replace("'version' => 1", "'version' => 999", $source));
+    replaceArtifact($file, str_replace("'version' => " . PlanCache::VERSION, "'version' => 999", $source));
     raises(CacheException::class, fn () => application()->loadCompiled($file));
     application()->compile($file);
     replaceArtifact($file, str_replace('return [', 'return [INVALID PHP !!!', file_get_contents($file)));

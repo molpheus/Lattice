@@ -25,10 +25,15 @@ HTTPやCLIはIntentへの入口として扱い、アプリケーションの実�
 | `Http\Router` / `Route` | GET/HEAD経路とIntentの接続、URL値からFactへの明示変換 |
 | `Http\Request` / `Response` / `Json` | HTTP境界での入力、JSON応答、基本エラーの表現 |
 | `Console\Command` / `Generator` | 機能・ページの名前からひな形を作る開発用CLI |
+| `ConstraintDefinition` / `Decision` | 制約の依存契約と実行時の許可・拒否 |
+| `Outcome` / `Effects\EffectBuffer` | Factと副作用の要求を分けて実行単位で収集 |
+| `Effects\EffectExecutor` / `TransactionManager` | 副作用の順序、実行とトランザクション境界 |
+| `Testing\Simulation` | 制約を適用し、Effectを実行せず結果を検証 |
 
 HTTP境界は独立したアダプターとして実装する。
 Intent、Operation、PlannerはHTTP型に依存しない。
-現在は公開GET/HEADのJSON APIとHTML応答を扱い、認可・セッション等はまだ扱わない。
+現在はGET/HEADのJSON APIとHTML応答を扱い、認証・認可の条件はConstraintとして組み込める。
+認証方式自体とセッションは別のアダプターの責務とする。
 Routeの出力コールバックにより、Intentの結果を利用側でResponseへ変換できる。
 ページのひな形は通常のPHPテンプレートを使い、表示値をHTMLエスケープする。
 生成コマンドは明示登録用のファイルを作り、既存アプリへの自動登録やディレクトリ探索は行わない。
@@ -58,25 +63,24 @@ Operationやリソースをシリアライズせず、Applicationで登録した
 これらの確認には読み込み時のコストがあるため、通常実行と起動時を分けて計測する。
 詳細は [compiler.md](compiler.md) を参照。
 
-## 制約を追加するとき
+## 制約と副作用の実行境界
 
-Constraintを単に別のOperationとして登録するだけでは、認証前の読み取りを防げない。
-Intentの制約に加え、機密データを取得するOperationの手前にも強制的な境界が必要になる。
-出力が入力やリソースから得られる場合も制約を迂回してはならない。
-制約自体の依存を含めて計画し、既定拒否と実行時のDecision判定を分離して設計する。
+Phase 3ではIntentのrequireとOperation・Constraintのrequiresを計画へ組み込む。
+制約依存も含むグラフで循環・不足を検出し、必要なFactを解決してDecisionを判定する。
+機密データの読み取りはOperation自体に認証等の制約を指定して保護する。
+Intentの必須制約は、結果が入力・リソースに存在する場合も省略しない。
+通常実行と生成PHPの両方で同じ境界を維持し、Decision自体は実行間でキャッシュしない。
 
-MVPに認可を扱うAPIはない。将来のConstraintが実装済みであるように見える仮のAPIを設けない。
+OutcomeのFact型は `#[Operation(produces: FactType::class)]` で明示する。
+副作用は実行ごとに収集し、全制約と処理の成功後にだけEffect Executorへ渡す。
+シミュレーションは同じ計画で制約と結果型を検証し、Effectハンドラーを呼ばずに要求を返す。
+読み取りリソースのFake差し替えも可能にする。
 
-## 副作用を追加するとき
-
-Operationが返す結果と外部変更要求を分け、Effect Executorで実行する。
-`Outcome` の実際の結果型はPHPの戻り値型からは分からないため、コンパイラに対して
-明示的な生成型の契約を追加する必要がある。
-トランザクション境界、Effectの順序、冪等性キー、履歴、再試行ポリシーを定義する。
-DBとメールなど別システムを一括ロールバックできるとは扱わず、必要に応じてOutboxを利用する。
-
-シミュレーションはEffect Executorの差し替えだけでなく、Operationに渡す外部リソースの
-差し替えも必要になる。PHPメソッド内の任意の書き込みを言語レベルで阻止できるわけではない。
+トランザクションは明示したTransactionManager一つの範囲とする。PDO版では同じ接続上の
+ユーザー保存とOutbox登録をまとめられる。SMTP等の外部システムを一括で巻き戻すとは扱わない。
+冪等性、配信ワーカー、再試行、監査履歴、分散トランザクションは後続の設計範囲とする。
+PHPメソッド内の任意の書き込みを言語レベルで阻止するものではない。
+詳細は [constraints-effects.md](constraints-effects.md) を参照。
 
 ## 配布と実行基盤の拡張
 

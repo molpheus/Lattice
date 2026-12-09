@@ -102,8 +102,18 @@ Operationの例外は伝播し、以降の処理は呼びません。
 Operationのインスタンス、リソースの状態、認証情報、入力値、接続、パスワード等は保存しません。
 
 `steps`・入力型・結果型などの計画メタデータは、生成PHPでも参照できます。
+Phase 3以降のstepsにはOperationDefinitionとConstraintDefinitionの両方が入ります。
+ConstraintはDecisionをFactとして供給せず、生成PHP内で `assertAllowed()` を必ず実行します。
+Outcomeの結果型と各Operation・Constraintの必須制約も契約フィンガープリントに含めます。
 引数付きコンストラクターで作成したOperationや、利用側で構築したリソースも使用できます。
 ビルド時のインスタンスを復元する処理はありません。
+
+Phase 3のキャッシュ形式はバージョン2です。Phase 2の生成物は再ビルドしてください。
+`verifySources: false` でも、古い形式や制約契約の不一致は拒否します。
+読み込み時には制約の実行順序・必須境界もメタデータで検証します。
+EffectハンドラーとTransactionManagerは現在のApplicationから受け取り、生成ファイルへ保存しません。
+生成PHPはOutcomeからFactと副作用の要求を取り出すところまでを担当し、Effectの実行または
+シミュレーションでの収集は共通のExecutionPlanが制御します。
 
 ## 変更の検出
 
