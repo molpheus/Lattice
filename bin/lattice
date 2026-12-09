@@ -1,0 +1,9 @@
+#!/usr/bin/env php
+<?php
+
+declare(strict_types=1);
+
+$autoload = $_composer_autoload_path ?? dirname(__DIR__) . '/autoload.php';
+require $autoload;
+
+exit((new \Lattice\Console\Command())->run(array_slice($argv, 1)));

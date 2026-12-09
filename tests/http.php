@@ -105,4 +105,18 @@ raises(\InvalidArgumentException::class, fn () => new Response('', headers: ['X-
 raises(\InvalidArgumentException::class, fn () => new Response('', headers: ["Bad\nName" => 'value']));
 raises(\InvalidArgumentException::class, fn () => new Request('GET', 'relative'));
 $cases += 4;
+
+// A custom output formatter can render HTML while preserving GET/HEAD handling.
+$htmlRouter = new Router(Fixture::application());
+$htmlRoute = $htmlRouter->get('/html/{value}')->intent('single')->bind('value', Seed::class, Fixture::seed(...));
+$htmlRoute->output(static fn (Shared $result): Response => new Response('<p>' . $result->value . '</p>', headers: ['Content-Type' => 'text/html; charset=UTF-8']));
+$html = $htmlRouter->handle(new Request('GET', '/html/21'));
+check($html->body === '<p>42</p>' && $html->status === 200);
+$htmlHead = $htmlRouter->handle(new Request('HEAD', '/html/21'));
+check($htmlHead->body === '' && (int) $htmlHead->headers['Content-Length'] === strlen($html->body));
+$htmlRoute->output(static fn (Shared $result): string => 'invalid return type');
+check($htmlRouter->handle(new Request('GET', '/html/21'))->status === 500);
+$htmlRoute->output(static function (Shared $result): Response { throw new \RuntimeException('private formatter failure'); });
+check($htmlRouter->handle(new Request('GET', '/html/21'))->body === '{"error":"Internal server error."}');
+$cases += 4;
 echo "PASS {$cases} HTTP adapter checks\n";

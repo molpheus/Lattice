@@ -9,6 +9,7 @@ HTTP、MVC、ORM、DIコンテナには依存しません。
 現在は **Phase 1の実行可能なMVPに、基本HTTPアダプターを追加した段階** です。
 依存検証、メモリ上の実行計画、GET/HEADの経路照合・入力変換・JSON応答を備えています。
 PHPコード生成、Constraint、Effect、CLIアダプターは未実装です。
+開発用CLIから機能・ページのひな形を生成できます。
 
 ## 実行環境
 
@@ -21,6 +22,7 @@ php examples/profile.php
 php tests/run.php
 php tests/benchmarks.php
 php tests/http.php
+php tests/console.php
 ```
 
 Composerを使用する場合は、`composer install` 後に `vendor/autoload.php` を読み込みます。
@@ -163,6 +165,9 @@ $http->handle(Request::fromGlobals())->send();
 経路の定義不備は `compile()` で検出できます。`handle()` の初回にも自動コンパイルします。
 同じ形のGET経路の重複と、Intent入力に一致しないバインドを拒否します。
 
+`->output(static fn (ResultType $result): Response => ...)` を指定すると、Intentの結果から
+HTMLなどの独自レスポンスを生成できます。指定しなければJSONを返します。
+
 このアダプターはGET/HEADの公開JSON API用の最小実装です。POST本文の解析、セッション、
 認証・認可、CORS、CSRF、レート制限、任意のエラー応答のカスタマイズは未実装です。
 
@@ -189,7 +194,7 @@ PHPコードの副作用を抑制する機構はまだありません。現段�
 | Phase 2 | 依存検証、計画キャッシュ、PHPコード生成 | 依存検証とメモリ内キャッシュのみ実装済み |
 | Phase 3 | Constraint、Effect、トランザクション、シミュレーション | 未実装 |
 | Phase 4 | HTTP、CLI、JSON、DBアダプター | HTTP GET/HEAD・JSON・基本エラー応答を実装。CLI・DBは未実装 |
-| Phase 5 | Inspector、Mermaid、静的解析、変更影響の検出 | 未実装（計画のステップ参照のみ可能） |
+| Phase 5 | テンプレート生成、Inspector、Mermaid、静的解析、変更影響の検出 | テンプレート生成と計画のステップ参照を実装。その他は未実装 |
 | Phase 6 | 非同期I/O、ワーカー、分散実行 | 未実装 |
 
 設計方針と拡張上の注意は [docs/design.md](docs/design.md) を参照してください。
@@ -200,6 +205,26 @@ PHPコードの副作用を抑制する機構はまだありません。現段�
 Contextの分離、入力検証、循環・曖昧性・依存不足、定義変更後の再コンパイル、
 例外発生後の再実行、未対応シグネチャの拒否を検証します。
 PHPの `assert()` 設定には依存しません。
+
+## 機能・ページのテンプレート生成
+
+機能名またはページ名を指定して、実行可能なひな形を生成します。
+
+```sh
+php bin/lattice make:feature user.profile
+php bin/lattice make:page Dashboard --title="ダッシュボード"
+php bin/lattice make:page UserList --path=/users --title="ユーザー一覧" --dry-run
+```
+
+機能は `application/Features/User/Profile/` にInput・Result・Operation・登録コード、
+ページは `application/Pages/Dashboard/` にデータ・Operation・登録コード・
+ルート・HTMLテンプレートを作成します。各生成先のREADMEに登録と実行の例を出力します。
+生成したページはIntentから情報を生成し、通常のPHPテンプレートでHTMLを返します。
+
+`--directory` と `--namespace` で出力先と名前空間を変更できます。
+既存の生成先を上書きせず、`--dry-run` ではファイルを書き込みません。
+Composer経由でインストールしたプロジェクトでは `php vendor/bin/lattice ...` を利用できます。
+詳細は [docs/generators.md](docs/generators.md) を参照してください。
 
 ## 応答速度の計測
 

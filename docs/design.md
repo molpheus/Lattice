@@ -22,10 +22,14 @@ HTTPやCLIはIntentへの入口として扱い、アプリケーションの実�
 | `Context` | 実行ごとの入力検証とFactの保持 |
 | `Http\Router` / `Route` | GET/HEAD経路とIntentの接続、URL値からFactへの明示変換 |
 | `Http\Request` / `Response` / `Json` | HTTP境界での入力、JSON応答、基本エラーの表現 |
+| `Console\Command` / `Generator` | 機能・ページの名前からひな形を作る開発用CLI |
 
 HTTP境界は独立したアダプターとして実装する。
 Intent、Operation、PlannerはHTTP型に依存しない。
-現在は公開GET/HEADのJSON APIを扱い、認可・セッション等はまだ扱わない。
+現在は公開GET/HEADのJSON APIとHTML応答を扱い、認可・セッション等はまだ扱わない。
+Routeの出力コールバックにより、Intentの結果を利用側でResponseへ変換できる。
+ページのひな形は通常のPHPテンプレートを使い、表示値をHTMLエスケープする。
+生成コマンドは明示登録用のファイルを作り、既存アプリへの自動登録やディレクトリ探索は行わない。
 
 Factは通常のPHPオブジェクトで、専用のインターフェースを要求しない。
 型はクラス名／インターフェース名で識別し、リフレクションで正規化する。

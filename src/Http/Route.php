@@ -11,6 +11,7 @@ use Lattice\Type;
 final class Route
 {
     private ?string $intentName = null;
+    private ?\Closure $formatter = null;
     /** @var array<string, array{type: class-string, mapper: \Closure}> */
     private array $bindings = [];
     /** @var list<string> */
@@ -64,6 +65,14 @@ final class Route
         return $this;
     }
 
+    /** Convert an Intent result into an HTTP response, e.g. an HTML page. */
+    public function output(\Closure $formatter): self
+    {
+        $this->formatter = $formatter;
+        ($this->onChange)();
+        return $this;
+    }
+
     /** @return array<string, string>|null */
     public function match(string $path): ?array
     {
@@ -106,6 +115,14 @@ final class Route
             }
             $facts[] = $fact;
         }
-        return Json::response($app->run($this->intentName, ...$facts));
+        $result = $app->run($this->intentName, ...$facts);
+        if ($this->formatter === null) {
+            return Json::response($result);
+        }
+        $response = ($this->formatter)($result);
+        if (!$response instanceof Response) {
+            throw new DefinitionException('Route output formatter must return an HTTP Response.');
+        }
+        return $response;
     }
 }
