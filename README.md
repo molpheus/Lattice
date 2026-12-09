@@ -1,2 +1,226 @@
 # Lattice
-AI PHP framework
+
+*Application as an Execution Graph*
+
+アプリケーションを、情報（Fact）と処理（Operation）の依存関係で定義するPHPランタイムです。
+Intentに必要な入力と最終出力を宣言すると、Plannerが必要なOperationを逆引きし、同期実行します。
+HTTP、MVC、ORM、DIコンテナには依存しません。
+
+現在は **Phase 1の実行可能なMVPに、基本HTTPアダプターを追加した段階** です。
+依存検証、メモリ上の実行計画、GET/HEADの経路照合・入力変換・JSON応答を備えています。
+PHPコード生成、Constraint、Effect、CLIアダプターは未実装です。
+
+## 実行環境
+
+- PHP 8.2以上
+- 実行時の外部パッケージ依存なし
+- Composer対応（サンプルとテストはComposerなしでも実行可能）
+
+```sh
+php examples/profile.php
+php tests/run.php
+php tests/benchmarks.php
+php tests/http.php
+```
+
+Composerを使用する場合は、`composer install` 後に `vendor/autoload.php` を読み込みます。
+`composer test` と `composer example` でも実行できます。
+このリポジトリの `autoload.php` は、依存なしでサンプルとテストを動かすためのものです。
+
+### Dockerで動作確認
+
+Docker Desktopを起動し、Linuxコンテナが利用可能な状態で、リポジトリのルートから実行します。
+以下はPowerShell用です。ホストへのPHPインストールは不要です。
+
+```powershell
+docker run --rm --mount "type=bind,source=$PWD,target=/app,readonly" --workdir /app php:8.2-cli php -d error_reporting=-1 tests/run.php
+docker run --rm --mount "type=bind,source=$PWD,target=/app,readonly" --workdir /app php:8.2-cli php examples/profile.php
+```
+
+ソースは読み取り専用でマウントし、実行終了時にコンテナを削除します。
+初回は公式PHPイメージをダウンロードします。
+2026年12月3日にDocker Engine 29.5.2／Linux・PHP 8.2.36で、38件のテスト、
+全PHPファイルの構文検査、サンプルのAlice・BobのJSON出力を確認しました。
+
+## 使い方
+
+Factは基底クラスやインターフェースを要求しない通常のPHPオブジェクトです。
+同一Contextで共有するため、原則として不変にします。
+
+```php
+use Lattice\Application;
+use Lattice\Attribute\Operation;
+
+final readonly class UserId
+{
+    public function __construct(public int $value) {}
+}
+
+final readonly class UserProfile
+{
+    public function __construct(public int $id, public string $name) {}
+}
+
+interface UserStorage
+{
+    public function find(int $id): UserProfile;
+}
+
+final class FetchUser
+{
+    #[Operation]
+    public function execute(UserId $id, UserStorage $storage): UserProfile
+    {
+        return $storage->find($id->value);
+    }
+}
+
+$storage = new class implements UserStorage {
+    public function find(int $id): UserProfile
+    {
+        return new UserProfile($id, 'Alice');
+    }
+};
+
+$app = new Application();
+$app->register(FetchUser::class);
+$app->resource(UserStorage::class, $storage);
+$app->intent('user.profile')
+    ->input(UserId::class)
+    ->result(UserProfile::class);
+
+$app->compile();
+$profile = $app->run('user.profile', new UserId(1));
+```
+
+クラスの配置先やディレクトリ名は任意です。自動探索せず、`register()` したクラスの
+`#[Operation]` メソッドだけを登録します。引数付きコンストラクターが必要なクラスは、
+`register(new FetchUser(...))` のようにインスタンスを渡します。
+リソースもインスタンス、または必須コンストラクター引数のない実装クラス名で明示登録します。
+
+## 計画と実行の契約
+
+1. Intentの出力から必要なOperationを再帰的に探し、依存先から実行する計画を作ります。
+2. 宣言された入力とリソースは解決の終端です。これらを生成するOperationは呼びません。
+3. 同一Fact型を複数のOperationが必要としても、一つの実行につき一度だけ生成します。
+4. 到達可能な依存の不足・循環・複数生成元はコンパイルエラーです。到達しないOperationは計画に含めません。
+5. 入力は実行前にすべて検証します。欠落、重複、未宣言のFactを拒否します。未使用でも宣言した入力は必須です。
+6. 毎回新しいContextを作ります。Factを別の実行へ持ち越しません。
+
+型は完全一致で解決します。例えばOperationが具象型を返す場合、そのインターフェース型の
+生成元には自動的に採用しません。Operationの宣言する戻り値型を揃えてください。
+入力オブジェクトとリソースの値には、宣言したインターフェースの実装を渡せます。
+入力オブジェクトが複数の宣言型に該当する場合は曖昧さとして拒否します。
+同じ型を入力とリソースの両方には登録できません。
+
+Operationは、必須の非nullクラス／インターフェース型の引数と、一つの同様の戻り値型を持つ
+publicなインスタンスメソッドに限定します。スカラー、union、intersection、nullable、
+`self` / `static` / `parent`、参照渡し、可変長引数、省略可能引数は未対応です。
+引数なしのOperationは利用できます。登録済みクラスに複数のOperationを定義することもできます。
+
+`compile()` は全Intentを検証し、メモリ上に計画を保持します。未コンパイルの状態では
+`plan()` / `run()` が初回にコンパイルします。定義や登録を変更するとキャッシュを破棄します。
+リフレクションは登録・定義時に使い、計画の実行中はメソッドを直接呼びます。
+ディスクへのキャッシュやPHPコード生成を行うビルドコマンドは、今後のPhase 2の範囲です。
+
+```php
+$plan = $app->plan('user.profile');
+foreach ($plan->steps as $step) {
+    echo $step->id() . ' -> ' . $step->output . PHP_EOL;
+}
+```
+
+取得済みの計画は定義のスナップショットです。その後アプリケーションの定義を変更しても
+既存の計画は変化しません。最新の定義を使う場合は再び `plan()` / `run()` を呼びます。
+
+## 状態とエラー
+
+### HTTPとの接続
+
+Intentはそのままで、GET経路からの入力をFactへ変換できます。
+以下は上記のユーザー取得アプリに接続する例です。
+
+```php
+use Lattice\Exception\InputException;
+use Lattice\Http\Request;
+use Lattice\Http\Router;
+
+$http = new Router($app);
+$http->get('/users/{id}')
+    ->intent('user.profile')
+    ->bind('id', UserId::class, static function (string $id): UserId {
+        if (!preg_match('/^[0-9]{1,9}$/D', $id) || (int) $id < 1) {
+            throw new InputException('A positive user id is required.');
+        }
+        return new UserId((int) $id);
+    });
+$http->compile();
+$http->handle(Request::fromGlobals())->send();
+```
+
+結果はJSONへ変換します。HEADにも対応し、存在しない経路は404、GET/HEAD以外のメソッドは
+405（Allow付き）、入力変換やIntent入力の不備は422、予期しない例外は詳細を隠して500を返します。
+経路の定義不備は `compile()` で検出できます。`handle()` の初回にも自動コンパイルします。
+同じ形のGET経路の重複と、Intent入力に一致しないバインドを拒否します。
+
+このアダプターはGET/HEADの公開JSON API用の最小実装です。POST本文の解析、セッション、
+認証・認可、CORS、CSRF、レート制限、任意のエラー応答のカスタマイズは未実装です。
+
+### Contextと実行エラー
+
+Contextの分離は、Factやリソースのディープコピーを意味しません。登録したOperationの
+インスタンスとリソースはアプリケーションの生存期間中共有します。
+Operationにリクエスト固有の状態を保存せず、Factを変更しない設計にしてください。
+接続の生成・解放や常駐実行時のリソース管理は、現時点では利用側の責任です。
+
+- `DefinitionException`：不正なシグネチャ、重複登録、未定義Intentなど
+- `PlanningException`：依存不足、循環、曖昧な生成元、入力とリソースの衝突
+- `InputException`：実行時入力の欠落、重複、型の曖昧さ、未宣言入力
+
+Operation内の例外はそのまま呼び出し元に伝わり、以降のOperationは実行しません。
+PHPコードの副作用を抑制する機構はまだありません。現段階ではドライラン、認可、
+トランザクション、再試行、外部書き込みの巻き戻しを提供しません。
+
+## 実装範囲と次の段階
+
+| 段階 | 内容 | 状態 |
+| --- | --- | --- |
+| Phase 1 | Intent、Fact、Operation、Context、明示登録、同期実行 | 実装済み |
+| Phase 2 | 依存検証、計画キャッシュ、PHPコード生成 | 依存検証とメモリ内キャッシュのみ実装済み |
+| Phase 3 | Constraint、Effect、トランザクション、シミュレーション | 未実装 |
+| Phase 4 | HTTP、CLI、JSON、DBアダプター | HTTP GET/HEAD・JSON・基本エラー応答を実装。CLI・DBは未実装 |
+| Phase 5 | Inspector、Mermaid、静的解析、変更影響の検出 | 未実装（計画のステップ参照のみ可能） |
+| Phase 6 | 非同期I/O、ワーカー、分散実行 | 未実装 |
+
+設計方針と拡張上の注意は [docs/design.md](docs/design.md) を参照してください。
+
+## 検証
+
+`php tests/run.php` は外部ライブラリ不要のテストランナーです。依存順、共有Factの一度限りの生成、
+Contextの分離、入力検証、循環・曖昧性・依存不足、定義変更後の再コンパイル、
+例外発生後の再実行、未対応シグネチャの拒否を検証します。
+PHPの `assert()` 設定には依存しません。
+
+## 応答速度の計測
+
+```sh
+php benchmarks/run.php
+php benchmarks/run.php --iterations=10000 --warmup=1000 --format=json
+# Composerの場合
+composer bench -- --iterations=10000 --warmup=1000
+```
+
+Dockerでも同じ計測ができます（PowerShell、リポジトリルートで実行）。
+
+```powershell
+docker run --rm --mount "type=bind,source=$PWD,target=/app,readonly" --workdir /app php:8.2-cli php benchmarks/run.php
+```
+
+単一Operationと4つのOperationからなるダイヤモンド型グラフについて、直接呼び出し、計画の実行、
+Application経由の実行、コンパイル、アプリ構築からの実行を比較します。
+平均・中央値・p95・p99・最大レイテンシをマイクロ秒で表示し、JSONでは最小値・
+計測時間・実行環境も保存できます。コアの実行経路に計測処理は追加していません。
+
+これは外部I/OのないCLIでのIntent実行の計測です。HTTP応答時間や同時接続時の性能は
+含みません。各計測範囲、結果の読み方、自分のIntentの計測方法は
+[benchmarks/README.md](benchmarks/README.md) を参照してください。

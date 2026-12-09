@@ -1,0 +1,9 @@
+/vendor/
+/.tools/
+/.phpunit.cache/
+/benchmark-results/
+
+# Local comparison applications and their Docker build context.
+/benchmarks/laravel/
+/benchmarks/comparison/
+/.dockerignore
