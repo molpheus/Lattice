@@ -73,3 +73,8 @@ final class Bomb
     #[Operation]
     public function execute(Input $input): Done { echo 'private stdout'; throw new \RuntimeException('private password'); }
 }
+final class InvalidOutcome
+{
+    #[Operation(produces: Done::class)]
+    public function execute(Input $input): Outcome { return Outcome::of(new A()); }
+}

@@ -122,6 +122,30 @@ $tests['real contract changes and explicitly tracked definition files affect the
     file_put_contents($temp . '/configuration.php', "\n// changed", FILE_APPEND);
     check(count($app->inspect($root, [$temp . '/configuration.php'])->impact($snapshot)['affected']) === 2);
 };
+$tests['definition files resolve from the working directory independently of the report root'] = static function () use ($root, $temp): void {
+    $previous = getcwd(); file_put_contents($temp . '/relative-config.php', '<?php // configuration');
+    try {
+        chdir($temp);
+        $inspector = application()->inspect($root, ['relative-config.php']);
+        check(count($inspector->impact(null, [$temp . '/relative-config.php'])['affected']) === 2);
+        check($inspector->impact(null, [$root . '/relative-config.php'])['affected'] === []);
+        if (@symlink($temp . '/relative-config.php', $temp . '/config-alias.php')) {
+            check(count($inspector->impact(null, [$temp . '/config-alias.php'])['affected']) === 2);
+        }
+    } finally { chdir($previous); }
+};
+$tests['worker lifecycle resources participate in impact even when unused by the graph'] = static function () use ($root, $temp): void {
+    $file = $temp . '/Lifecycle.php';
+    file_put_contents($file, '<?php namespace Lattice\\InspectionTests; final class Lifecycle implements \\Lattice\\Runtime\\Resettable { public function reset(): void {} }');
+    require $file;
+    $app = application(); $before = $app->inspect($root)->snapshot();
+    $app->resource(Lifecycle::class, new Lifecycle());
+    $inspector = $app->inspect($root);
+    check(count($inspector->impact($before)['affected']) === 2);
+    check(count($inspector->impact(null, [$file])['affected']) === 2);
+    $snapshot = $inspector->snapshot(); file_put_contents($file, "\n// lifecycle changed\n", FILE_APPEND);
+    check(count($app->inspect($root)->impact($snapshot)['affected']) === 2);
+};
 $tests['CLI commands run outside the project, validate snapshots and protect existing files'] = static function () use ($root, $temp): void {
     $bootstrap = $temp . '/bootstrap.php';
     file_put_contents($bootstrap, '<?php require ' . var_export($root . '/autoload.php', true) . '; require ' . var_export(__DIR__ . '/InspectionFixtures.php', true) . '; return \\Lattice\\InspectionTests\\application();');
@@ -159,7 +183,7 @@ try {
 } finally {
     $resolved = realpath($temp);
     if ($resolved !== false && str_starts_with(basename($resolved), 'lattice-inspection-')) {
-        foreach (new \DirectoryIterator($resolved) as $file) { if (!$file->isDot() && $file->isFile()) { unlink($file->getPathname()); } }
+        foreach (new \DirectoryIterator($resolved) as $file) { if (!$file->isDot() && ($file->isFile() || $file->isLink())) { unlink($file->getPathname()); } }
         rmdir($resolved);
     }
 }

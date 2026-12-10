@@ -52,7 +52,9 @@ multipartのファイルアップロードは未対応です。
 
 既定出力はJSONです。`status(201)` でステータスを変更し、
 `output(fn (Created $result): Response => ...)` でHTML等へ変更できます。
-独自Responseは自身のステータスを優先します。204・304・1xxの本文は空にし、HEADでも本文を送信しません。
+独自Responseは自身のステータスを優先します。204・205・304・1xxの本文は空にし、HEADでも本文を送信しません。
+レスポンスヘッダー名は大文字・小文字を区別せず、同じ名前が重なると最後の指定を使います。
+HEADへの変換は繰り返してもContent-Lengthを保持し、Transfer-Encodingと同時にContent-Lengthを追加しません。
 
 | 状態 | 既定HTTPコード |
 | --- | --- |

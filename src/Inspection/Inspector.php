@@ -26,6 +26,18 @@ final class Inspector
             if (!is_string($file) || $file === '' || str_contains($file, '://') || str_contains($file, "\0")) { throw new \InvalidArgumentException('Definition sources must be local files.'); }
             $definitionSources += $this->sources->file($file);
         }
+        $lifecycle = []; $lifecycleSources = [];
+        $trackReset = function (string $role, object $target) use (&$lifecycle, &$lifecycleSources): void {
+            if ($target instanceof \Lattice\Runtime\Resettable) {
+                $lifecycle[$role] = $target::class;
+                $lifecycleSources += $this->sources->type($target::class);
+            }
+        };
+        foreach ($resources as $type => $resource) { $trackReset('resource:' . $type, $resource); }
+        foreach ($operations as $operation) { $trackReset('operation:' . $operation->id(), $operation->target); }
+        foreach ($constraints as $constraint) { $trackReset('constraint:' . $constraint->type(), $constraint->target); }
+        if ($transaction !== null) { $trackReset('transaction', $transaction); }
+        ksort($lifecycle, SORT_STRING);
         ksort($intents, SORT_STRING);
         $this->report = ['version' => 1, 'intents' => [], 'diagnostics' => []];
         $used = [];
@@ -38,7 +50,7 @@ final class Inspector
             }
             $nodes = [];
             $edges = [];
-            $files = $definitionSources;
+            $files = $definitionSources + $lifecycleSources;
             foreach ([\Lattice\Application::class, \Lattice\Planner::class, \Lattice\ExecutionPlan::class, \Lattice\Context::class,
                 \Lattice\Intent::class, \Lattice\OperationDefinition::class, \Lattice\ConstraintDefinition::class,
                 \Lattice\MethodSignature::class, \Lattice\Type::class, \Lattice\Decision::class, \Lattice\Outcome::class,
@@ -106,7 +118,7 @@ final class Inspector
             ksort($files, SORT_STRING);
             ksort($nodes, SORT_STRING);
             usort($edges, static fn (array $a, array $b): int => $a <=> $b);
-            $contract = ['inputs' => $plan->inputs, 'output' => $plan->output, 'requires' => $intent->requirements(), 'steps' => $steps, 'resources' => $resourceContracts, 'effects' => $effectTypes, 'transaction' => $transactionType];
+            $contract = ['inputs' => $plan->inputs, 'output' => $plan->output, 'requires' => $intent->requirements(), 'steps' => $steps, 'resources' => $resourceContracts, 'effects' => $effectTypes, 'transaction' => $transactionType, 'lifecycle' => $lifecycle];
             $this->report['intents'][$name] = $contract + ['nodes' => array_values($nodes), 'edges' => $edges, 'sources' => $files, 'contract' => hash('sha256', serialize($contract))];
             $consumed = [$plan->output];
             foreach ($plan->steps as $step) { array_push($consumed, ...$step->dependencies); }

@@ -160,7 +160,7 @@ $app->loadCompiled(__DIR__ . '/generated/plans.php');
 
 $http = new \Lattice\Http\Router($app);
 (require __DIR__ . '/routes.php')($http);
-$http->compile()->handle(\Lattice\Http\Request::fromGlobals())->send();
+$http->compile()->handleGlobals()->send();
 ```
 
 ルートのcompileは、既存の有効なApplication計画を保持します。

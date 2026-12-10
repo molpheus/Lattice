@@ -21,6 +21,8 @@ final class Sources
     {
         $path = str_replace('\\', '/', $path);
         if (!str_starts_with($path, '/') && !preg_match('~^[a-zA-Z]:/~', $path)) { $path = $this->root . '/' . $path; }
+        $resolved = realpath($path);
+        if ($resolved !== false) { $path = str_replace('\\', '/', $resolved); }
         $parts = [];
         foreach (explode('/', $path) as $part) {
             if ($part === '.' || $part === '') { continue; }
@@ -36,9 +38,10 @@ final class Sources
 
     public function file(string $file): array
     {
-        $hash = @hash_file('sha256', $file);
+        $resolved = realpath($file);
+        $hash = $resolved === false ? false : @hash_file('sha256', $resolved);
         if ($hash === false) { throw new \RuntimeException('Cannot read inspection source: ' . $file); }
-        return [$this->path($file) => $hash];
+        return [$this->path($resolved) => $hash];
     }
 
     public function type(string $type): array

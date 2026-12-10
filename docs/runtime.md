@@ -81,6 +81,7 @@ php bin/lattice worker --bootstrap=examples/worker.php --max-jobs=100
 
 このコマンドは標準入力から1行1件のJSONを読み、標準出力へ1行1件の応答を書きます。
 入力を待つコマンドなので、終了するにはEOFを送ります。`--max-jobs=0` は件数制限なしです。
+プロセスプールのソケットは、次のジョブが届くまでの待機時間を読み取りタイムアウトに含めません。
 CLIオプションは `--key=value` 形式です。Workerは起動時に計画を検証し、ジョブ間で再利用します。
 
 ```json
@@ -90,6 +91,7 @@ CLIオプションは `--key=value` 形式です。Workerは起動時に計画�
 プロトコルはversion 1で、1メッセージの上限は1 MiBです。標準入出力形式は末尾改行が必須です。
 戻り値は同じidと `ok:true,result:{type,value}`、失敗は `ok:false,error:{code}` を持ちます。
 エラーコードはinvalid_request、invalid_input、forbidden、execution_failed、reset_failedです。
+未定義Intent・Intent入力の不備はinvalid_input、Operationの戻り値契約など内部の定義エラーはexecution_failedです。
 例外の本文、資格情報、Constraintの拒否理由は応答に含めません。
 不正なJSONはエラー応答後に次のジョブへ進み、巨大／途中で切れたフレームはコード2で停止します。
 EOF・件数到達は終了0、リセット失敗等は1です。

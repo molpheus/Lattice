@@ -96,6 +96,19 @@ $tests['HTTP methods share a path, return accurate Allow and suppress empty bodi
     $empty = new Response('ignored', 204, ['content-length' => '100']);
     check($empty->body === '' && !isset($empty->headers['content-length']) && !isset($empty->withoutBody()->headers['Content-Length']));
 };
+$tests['empty statuses and HEAD transformations agree across header casing and repeated calls'] = static function (): void {
+    check((new Response('ignored', 205))->body === '');
+    check(Json::response(INF, 205)->body === '');
+    $head = (new Response('abc', headers: ['content-length' => '99']))->withoutBody();
+    check($head->headers === ['Content-Length' => '3'] && $head->withoutBody()->headers === $head->headers);
+    $chunked = (new Response('abc', headers: ['Transfer-Encoding' => 'chunked', 'content-length' => '3']))->withoutBody();
+    check($chunked->headers === ['Transfer-Encoding' => 'chunked']);
+    $json = Json::response([], headers: ['Content-Type' => 'text/plain', 'content-type' => 'text/html', 'Cache-Control' => 'public', 'cache-control' => 'public']);
+    check(!isset($json->headers['content-type']) && $json->headers['Content-Type'] === 'application/json');
+    check(!isset($json->headers['cache-control']) && $json->headers['Cache-Control'] === 'no-cache, private');
+    raises(\InvalidArgumentException::class, fn () => new Response('', headers: ['X-Test' => "a\0b"]));
+    raises(HttpException::class, fn () => new Request('GET', '/', ['X-Test' => "a\x01b"]), 400);
+};
 $tests['whole-request mapping combines route, query, headers and JSON'] = static function (): void {
     $http = new Router(math());
     $http->post('/sum/{value}')->intent('double')->input(Number::class, static function (Request $request, array $params): Number {

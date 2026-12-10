@@ -123,6 +123,26 @@ $tests['worker NDJSON framing continues after malformed requests and honors job 
     check(json_decode($lines[0], true)['error']['code'] === 'invalid_request');
     check(Protocol::response($lines[1], $job, codec())->value === 42);
 };
+$tests['worker distinguishes internal contract failures from invalid caller input'] = static function (): void {
+    $codec = new Codec(); $codec->register('input', Input::class, fn (Input $i) => [], fn (array $v) => new Input());
+    foreach ([false, true] as $concurrent) {
+        $app = new Application(); $app->register(InvalidOutcome::class); $app->intent('broken')->input(Input::class)->result(Done::class);
+        $worker = new Worker($app, $codec, $concurrent);
+        check($worker->handle(Protocol::request(new Job('broken', [new Input()]), $codec))['error']['code'] === 'execution_failed');
+        check($worker->handle(Protocol::request(new Job('broken'), $codec))['error']['code'] === 'invalid_input');
+        check($worker->handle(Protocol::request(new Job('missing'), $codec))['error']['code'] === 'invalid_input');
+    }
+};
+$tests['persistent workers survive idle periods beyond the socket read timeout'] = static function () use ($root, $temp): void {
+    $bootstrap = $temp . '/idle-worker.php';
+    file_put_contents($bootstrap, '<?php ini_set("default_socket_timeout", "1"); return require ' . var_export($root . '/examples/worker.php', true) . ';');
+    $pool = new ProcessExecutor($bootstrap, codec(), workers: 1, timeout: 3);
+    try {
+        $first = $pool->run('calculate', new Task(1, 0)); Io::sleep(1.2);
+        $second = $pool->run('calculate', new Task(2, 0));
+        check($first->pid === $second->pid && $second->value === 4 && $second->jobCount === 1);
+    } finally { $pool->close(); }
+};
 $tests['worker suppresses incidental output and safely continues after an Operation failure'] = static function (): void {
     $app = new Application(); $app->register(Bomb::class); $app->intent('bomb')->input(Input::class)->result(Done::class); $app->intent('identity')->input(Input::class)->result(Input::class);
     $codec = new Codec(); $codec->register('input', Input::class, fn (Input $i) => [], fn (array $v) => new Input());
@@ -179,6 +199,8 @@ $tests['concurrent Effects commit and roll back together using the existing tran
 $tests['HTTP worker authentication, media validation and domain errors use the same protocol'] = static function (): void {
     $worker = new Worker(example(), codec(), true); $token = str_repeat('a', 64);
     check($worker->http(new Request('POST', '/'), $token)->status === 401);
+    check($worker->http(new Request('HEAD', '/'), $token)->body === '');
+    check($worker->http(new Request('HEAD', '/', ['Authorization' => 'Bearer ' . $token]), $token)->body === '');
     check($worker->http(new Request('GET', '/', ['Authorization' => 'Bearer ' . $token]), $token)->status === 405);
     check($worker->http(new Request('POST', '/', ['Authorization' => 'Bearer ' . $token], '{}'), $token)->status === 415);
     $job = new Job('calculate', [new Task(21, 0)]);

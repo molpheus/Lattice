@@ -30,7 +30,7 @@ final readonly class Request
         $this->path = $path;
         $normalized = [];
         foreach ($headers as $name => $value) {
-            if (!is_string($name) || !is_string($value) || !preg_match('/^[!#$%&\x27*+.^_`|~0-9a-z-]+$/iD', $name) || strpbrk($value, "\r\n\0") !== false) {
+            if (!is_string($name) || !is_string($value) || !preg_match('/^[!#$%&\x27*+.^_`|~0-9a-z-]+$/iD', $name) || preg_match('/[\x00-\x08\x0a-\x1f\x7f]/', $value)) {
                 throw new HttpException(400, 'Invalid request header.');
             }
             $key = strtolower($name);
