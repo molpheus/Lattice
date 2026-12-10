@@ -135,3 +135,28 @@ echo json_encode($summary, JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR);
 ```
 
 この場合はアプリ固有のDBや外部API呼び出しもコールバックの区間に含まれます。
+
+## 実行基盤の計測
+
+```sh
+php benchmarks/runtime.php --iterations=20 --warmup=2
+php benchmarks/runtime.php --iterations=20 --warmup=2 --format=json
+composer bench:runtime -- --iterations=20 --warmup=2
+```
+
+4つのIntentを1サンプルとして、逐次実行、Intent内の協調I/O、2常駐プロセスへの委譲を比較します。
+各Intentは独立した10 msの待機を2つ持ち、結果とジョブ状態のリセットも検証します。
+プロセスプールの計測にはJSON変換・ソケット往復・リセットを含み、初回起動を別の値に記録します。
+CPU処理や実際の外部API・DB・HTTPの性能を示す計測ではありません。
+
+DockerのPHP 8.2.36、20回・ウォームアップ2回で確認した一例です。単位は4 Intent分のミリ秒です。
+
+| 実行方法 | 平均 | p95 |
+| --- | ---: | ---: |
+| 逐次 | 80.82 | 80.96 |
+| Intent内の協調I/O | 40.58 | 40.68 |
+| 2常駐プロセス＋Intent内の協調I/O | 20.81 | 20.98 |
+
+この実行のプロセス起動を含む初回バッチは166.05 msでした。
+短い処理を1回だけ実行する場合は起動と通信の費用が大きく、常駐時と分けて評価してください。
+環境や負荷で変わるため固定閾値でテストの合否を判断しません。

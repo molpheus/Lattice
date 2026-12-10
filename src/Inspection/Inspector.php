@@ -44,7 +44,9 @@ final class Inspector
                 \Lattice\MethodSignature::class, \Lattice\Type::class, \Lattice\Decision::class, \Lattice\Outcome::class,
                 \Lattice\Effects\EffectExecutor::class, \Lattice\Effects\EffectBuffer::class,
                 \Lattice\Attribute\Operation::class, \Lattice\Attribute\Constraint::class,
-                \Lattice\Compiler\PhpCompiler::class, \Lattice\Compiler\PlanCache::class, \Lattice\Compiler\Fingerprint::class] as $runtimeType) {
+                \Lattice\Compiler\PhpCompiler::class, \Lattice\Compiler\PlanCache::class, \Lattice\Compiler\Fingerprint::class,
+                \Lattice\Runtime\ConcurrentExecutor::class, \Lattice\Runtime\Loop::class, \Lattice\Runtime\Io::class,
+                \Lattice\Runtime\Wait::class, \Lattice\Runtime\Resettable::class] as $runtimeType) {
                 $files += $this->sources->type($runtimeType);
             }
             $steps = [];

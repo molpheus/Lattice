@@ -66,6 +66,11 @@ final readonly class ExecutionPlan
         return $output;
     }
 
+    public function executeConcurrent(array $inputs, int $concurrency = 64): object
+    {
+        return (new \Lattice\Runtime\ConcurrentExecutor())->execute($this->inputs, $this->output, $this->steps, $this->resources, $this->effectExecutor, array_values($inputs), $concurrency);
+    }
+
     /** @param list<object> $inputs @param array<class-string, object> $replacements */
     public function simulate(array $inputs, array $replacements = []): SimulationResult
     {

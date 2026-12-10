@@ -6,10 +6,11 @@
 Intentに必要な入力と最終出力を宣言すると、Plannerが必要なOperationを逆引きし、同期実行します。
 HTTP、MVC、ORM、DIコンテナには依存しません。
 
-現在は **Phase 5まで実装済み** です。
+現在は **Phase 6まで実装済み** です。
 依存検証、PHPコード生成・永続キャッシュ、Constraint、Effect、トランザクション、シミュレーションと
 HTTP・CLI・JSON・PDO接続のアダプターを備えています。同じIntentをHTTPとCLIから実行できます。
 開発用CLIから機能・ページのひな形を生成し、依存グラフの検査・可視化・変更影響の確認ができます。
+協調的な非同期I/O、常駐プロセスプール、HTTP経由の別ノードへの実行委譲にも対応します。
 
 ## 実行環境
 
@@ -24,6 +25,7 @@ php tests/compiler.php
 php tests/phase3.php
 php tests/phase4.php
 php tests/inspection.php
+php tests/runtime.php
 php tests/benchmarks.php
 php tests/http.php
 php tests/console.php
@@ -285,7 +287,9 @@ HTTP・CLI・DBの設定例と契約は [docs/adapters.md](docs/adapters.md) を
 Contextの分離は、Factやリソースのディープコピーを意味しません。登録したOperationの
 インスタンスとリソースはアプリケーションの生存期間中共有します。
 Operationにリクエスト固有の状態を保存せず、Factを変更しない設計にしてください。
-接続の生成・解放や常駐実行時のリソース管理は、現時点では利用側の責任です。
+常駐Workerはジョブごとに `Application::reset()` を呼び、`Runtime\Resettable` を実装した
+リソース・Operation・Constraint・TransactionManagerの状態を解放します。
+それ以外の共有インスタンスはステートレスにするか、Resettableを実装してください。
 
 - `DefinitionException`：不正なシグネチャ、重複登録、未定義Intentなど
 - `PlanningException`：依存不足、循環、曖昧な生成元、入力とリソースの衝突
@@ -310,7 +314,7 @@ PHPメソッド内の任意のI/Oを禁止する仕組みはありません。�
 | Phase 3 | Constraint、Effect、トランザクション、シミュレーション | 実装済み（PDOトランザクションとOutbox書き込み例を含む） |
 | Phase 4 | HTTP、CLI、JSON、DBアダプター | 実装済み（本文解析、業務CLI、遅延PDO接続、エラー応答を含む） |
 | Phase 5 | テンプレート生成、Inspector、Mermaid、静的解析、変更影響の検出 | 実装済み（登録グラフの静的検証、契約・ソース差分を含む） |
-| Phase 6 | 非同期I/O、ワーカー、分散実行 | 未実装 |
+| Phase 6 | 非同期I/O、ワーカー、分散実行 | 実装済み（協調I/O、常駐プロセスプール、認証付きHTTP委譲） |
 
 設計方針と拡張上の注意は [docs/design.md](docs/design.md) を参照してください。
 
@@ -358,6 +362,24 @@ Intentごとの実行順、共有Fact、リソース、制約を表示し、依�
 既存の生成済みプランは保持し、通常のIntent実行経路に検査処理を追加しません。
 PHPファイルの任意の制御フローや環境変数・DBの値までは解析しません。
 手順と検出範囲は [docs/inspection.md](docs/inspection.md) を参照してください。
+
+## 非同期I/O・常駐ワーカー・別ノード実行
+
+```sh
+php examples/runtime.php
+php bin/lattice worker --bootstrap=examples/worker.php --max-jobs=100
+php benchmarks/runtime.php --iterations=20 --warmup=2
+```
+
+`runConcurrent()` はConstraintを実行境界にし、独立したOperationの協調I/OをFiberで並行実行します。
+既存の `run()` は同期実行を維持します。`Runtime\Io` の待機・ストリーム読み書きは両方で使用できます。
+`Runtime\ProcessExecutor` は複数の常駐PHPプロセスにIntent全体を渡し、各ワーカーがリソースを生成します。
+`Runtime\RemoteExecutor` は同じJSONプロトコルでHTTP(S)のワーカーへ委譲します。
+Factの型と変換はCodecへ明示登録し、任意のPHPオブジェクトを逆シリアライズしません。
+
+ワーカーCLIは標準入力から1行1件のJSONジョブを読みます。キューの自動監視や自動再試行は行いません。
+プロセスプールは `proc_open`、HTTPクライアントはHTTPストリームラッパーが必要です。
+実行保証、状態リセット、タイムアウト、配備方法は [docs/runtime.md](docs/runtime.md) を参照してください。
 
 ## 応答速度の計測
 

@@ -196,6 +196,27 @@ final class Application
         return $this->plan($intent)->execute(...$inputs);
     }
 
+    public function runConcurrent(string $intent, object ...$inputs): object
+    {
+        return $this->plan($intent)->executeConcurrent($inputs);
+    }
+
+    /** Reset registered instances once each; attempt every hook even after one fails. */
+    public function reset(): void
+    {
+        $seen = []; $failure = null;
+        $targets = [...array_values($this->resources), ...array_map(static fn ($d): object => $d->target, [...array_values($this->operations), ...array_values($this->constraints)])];
+        if ($this->transaction !== null) { $targets[] = $this->transaction; }
+        foreach ($targets as $target) {
+            $id = spl_object_id($target);
+            if ($target instanceof \Lattice\Runtime\Resettable && !isset($seen[$id])) {
+                $seen[$id] = true;
+                try { $target->reset(); } catch (\Throwable $error) { $failure ??= $error; }
+            }
+        }
+        if ($failure !== null) { throw $failure; }
+    }
+
     /**
      * Inspect definitions without executing Operations or replacing active plans.
      * @param list<string> $definitionFiles Additional local configuration sources to track.

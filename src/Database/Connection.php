@@ -10,7 +10,7 @@ use Lattice\Exception\DatabaseException;
 use Lattice\Exception\EffectException;
 
 /** One lazily opened PDO connection per explicitly registered resource instance. */
-final class Connection implements TransactionManager
+final class Connection implements TransactionManager, \Lattice\Runtime\Resettable
 {
     private ?\PDO $connection = null;
     private ?PdoTransactionManager $manager = null;
@@ -72,5 +72,13 @@ final class Connection implements TransactionManager
     {
         if ($this->manager === null) { throw new EffectException('No database transaction was started.'); }
         $this->manager->rollback();
+    }
+
+    /** Explicit worker boundary: discard any unfinished transaction and reopen lazily. */
+    public function reset(): void
+    {
+        try {
+            if ($this->connection !== null && $this->connection->inTransaction()) { $this->connection->rollBack(); }
+        } finally { $this->manager = null; $this->connection = null; }
     }
 }

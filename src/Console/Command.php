@@ -20,6 +20,7 @@ Usage:
   php bin/lattice check [--bootstrap=bootstrap.php] [--format=text|json]
   php bin/lattice snapshot [--bootstrap=bootstrap.php] [--output=new-snapshot.json]
   php bin/lattice impact [--bootstrap=bootstrap.php] [--baseline=snapshot.json] [--changed=file] [--format=text|json]
+  php bin/lattice worker [--bootstrap=worker.php] [--max-jobs=0]
   php bin/lattice make:feature <name> [options]
   php bin/lattice make:page <name> [options]
 
@@ -51,6 +52,7 @@ HELP;
                 return (new BuildCommand())->run($arguments);
             }
             if ($command === 'run') { return (new RunCommand())->run($arguments); }
+            if ($command === 'worker') { return (new WorkerCommand())->run($arguments); }
             if (in_array($command, ['inspect', 'check', 'snapshot', 'impact'], true)) { return (new InspectCommand())->run($command, $arguments); }
             if (!in_array($command, ['make:feature', 'make:page'], true)) {
                 throw new \InvalidArgumentException("Unknown command: {$command}. Use --help.");

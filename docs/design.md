@@ -32,6 +32,9 @@ HTTPやCLIはIntentへの入口として扱い、アプリケーションの実�
 | `Effects\EffectExecutor` / `TransactionManager` | 副作用の順序、実行とトランザクション境界 |
 | `Testing\Simulation` | 制約を適用し、Effectを実行せず結果を検証 |
 | `Inspection\Inspector` / `Sources` | 登録グラフの静的検証、Mermaid出力、契約・ソース変更の影響検出 |
+| `Runtime\Loop` / `Io` / `ConcurrentExecutor` | Constraint境界内で依存が解決したOperationの協調I/Oを並行実行 |
+| `Runtime\Worker` / `Resettable` | 常駐実行、ジョブごとのContextと共有状態の解放 |
+| `Runtime\Codec` / `ProcessExecutor` / `RemoteExecutor` | 明示したFact変換、別プロセス・別ノードへのIntent委譲 |
 
 HTTP境界は独立したアダプターとして実装する。
 Intent、Operation、PlannerはHTTP型に依存しない。
@@ -104,6 +107,14 @@ effects、http、console、worker、testing、inspectorへの分割を検討す�
 現時点で存在しないComposerパッケージへの依存は定義しない。
 公開ライセンスは未決定のため、Composerのlicense指定とLICENSEファイルはまだ設けていない。
 
-非同期I/OとCPU並列実行は別のExecutorとして設計する。Fiberの導入だけでCPU処理が
-並列化するとは扱わない。プロセス間実行にはFactのシリアライズと、リソースの再接続契約が必要になる。
-Contextの有効期限・無効化、接続ライフサイクル、監査記録、Replayも後続段階で設計する。
+Phase 6では非同期I/OとCPU並列実行を分ける。runConcurrentはConstraintで区切った範囲内を
+依存が解決した波ごとに実行する。Fiberの導入だけでCPU処理が並列化するとは扱わない。
+プロセスプールはIntent全体を独立プロセスへ渡し、各プロセスがbootstrapからリソースを生成する。
+HTTP(S)による別ノードへの委譲も同じ版付きJSONプロトコルを使う。Fact型はCodecへ明示登録し、
+リソース・クロージャー・PHPオブジェクトの内部状態は送信しない。
+
+各ジョブは新しいContextを持ち、終了時は登録オブジェクトのResettableフックを一度ずつ呼ぶ。
+リセット失敗後のワーカーは再利用しない。Connectionは未完了トランザクションを取消し、次回利用時に接続を開く。
+Effectは全処理の成功後に既存の計画順で実行する。通信断やタイムアウト後は既にコミットした可能性があり、
+自動再試行やexactly-onceを保証しない。キュー、Outbox配信、ノード自動探索、分散トランザクション、
+Factの有効期限、監査記録、Replayは別の追加機能とする。詳細は [runtime.md](runtime.md) を参照。
