@@ -12,6 +12,8 @@ final class Route
 {
     private ?string $intentName = null;
     private ?\Closure $formatter = null;
+    private array $requestBindings = [];
+    private int $status = 200;
     /** @var array<string, array{type: class-string, mapper: \Closure}> */
     private array $bindings = [];
     /** @var list<string> */
@@ -19,8 +21,8 @@ final class Route
     private readonly string $regex;
     public readonly string $shape;
 
-    /** @internal Obtain routes through Router::get(). */
-    public function __construct(public readonly string $path, private readonly \Closure $onChange)
+    /** @internal Obtain routes through Router. */
+    public function __construct(public readonly string $path, private readonly \Closure $onChange, public readonly array $methods = ['GET', 'HEAD'])
     {
         if (!str_starts_with($path, '/') || strpbrk($path, "?#\r\n") !== false) {
             throw new DefinitionException('Route must be an absolute path without query or fragment.');
@@ -73,6 +75,21 @@ final class Route
         return $this;
     }
 
+    /** Map the request and all route parameters into one declared input Fact. */
+    public function input(string $type, \Closure $mapper): self
+    {
+        $this->requestBindings[] = ['type' => Type::canonical($type), 'mapper' => $mapper];
+        ($this->onChange)();
+        return $this;
+    }
+
+    public function status(int $status): self
+    {
+        if ($status < 200 || $status > 599) { throw new DefinitionException('Route status must be 200..599.'); }
+        $this->status = $status;
+        return $this;
+    }
+
     /** @return array<string, string>|null */
     public function match(string $path): ?array
     {
@@ -91,10 +108,10 @@ final class Route
         if ($this->intentName === null) {
             throw new DefinitionException("Route {$this->path} has no Intent.");
         }
-        if (count($this->parameters) !== count($this->bindings)) {
+        if ($this->requestBindings === [] && count($this->parameters) !== count($this->bindings)) {
             throw new DefinitionException("Route {$this->path} has unbound parameters.");
         }
-        $types = array_column($this->bindings, 'type');
+        $types = [...array_column($this->bindings, 'type'), ...array_column($this->requestBindings, 'type')];
         $inputs = $app->plan($this->intentName)->inputs;
         sort($types);
         sort($inputs);
@@ -104,7 +121,7 @@ final class Route
     }
 
     /** @param array<string, string> $values */
-    public function execute(Application $app, array $values): Response
+    public function execute(Application $app, array $values, ?Request $request = null): Response
     {
         $facts = [];
         foreach ($this->bindings as $parameter => $binding) {
@@ -115,9 +132,16 @@ final class Route
             }
             $facts[] = $fact;
         }
+        foreach ($this->requestBindings as $binding) {
+            if ($request === null) { throw new DefinitionException('Request input mapping requires a Request.'); }
+            $fact = ($binding['mapper'])($request, $values);
+            $type = $binding['type'];
+            if (!$fact instanceof $type) { throw new DefinitionException("Route mapper must return {$type}."); }
+            $facts[] = $fact;
+        }
         $result = $app->run($this->intentName, ...$facts);
         if ($this->formatter === null) {
-            return Json::response($result);
+            return Json::response($result, $this->status);
         }
         $response = ($this->formatter)($result);
         if (!$response instanceof Response) {

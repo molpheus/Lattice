@@ -78,7 +78,7 @@ $app = new \Lattice\Application();
 
 $http = new \Lattice\Http\Router($app);
 (require 'application/Pages/Dashboard/routes.php')($http);
-$http->compile()->handle(\Lattice\Http\Request::fromGlobals())->send();
+$http->compile()->handleGlobals()->send();
 ```
 
 同じルートディレクトリでサーバーを起動します。

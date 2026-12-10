@@ -170,7 +170,7 @@ MD : <<<'MD'
 
 $http = new \Lattice\Http\Router($app);
 (require {{routesPath}})($http);
-$http->compile()->handle(\Lattice\Http\Request::fromGlobals())->send();
+$http->compile()->handleGlobals()->send();
 ```
 
 上記をプロジェクトルートの `http.php` として保存し、ルートで次を実行します。

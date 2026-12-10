@@ -9,12 +9,13 @@ final class Command
     /** @param list<string> $arguments */
     public function run(array $arguments): int
     {
-        if ($arguments === [] || in_array('--help', $arguments, true) || $arguments === ['help']) {
+        if ($arguments === [] || (in_array('--help', $arguments, true) && ($arguments[0] ?? null) !== 'run') || $arguments === ['help']) {
             echo <<<'HELP'
 Lattice development commands
 
 Usage:
   php bin/lattice build [--bootstrap=bootstrap.php] [--output=generated/plans.php]
+  php bin/lattice run [--bootstrap=console.php] [--] <command> [arguments/options]
   php bin/lattice make:feature <name> [options]
   php bin/lattice make:page <name> [options]
 
@@ -45,6 +46,7 @@ HELP;
             if ($command === 'build') {
                 return (new BuildCommand())->run($arguments);
             }
+            if ($command === 'run') { return (new RunCommand())->run($arguments); }
             if (!in_array($command, ['make:feature', 'make:page'], true)) {
                 throw new \InvalidArgumentException("Unknown command: {$command}. Use --help.");
             }

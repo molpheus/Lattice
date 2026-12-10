@@ -22,9 +22,11 @@ HTTPやCLIはIntentへの入口として扱い、アプリケーションの実�
 | `Compiler\PlanCache` / `Fingerprint` | 計画の永続化・復元、定義とソースの変更・破損の検出 |
 | `ExecutionPlan` | 固定した計画を同期実行、リソースの注入 |
 | `Context` | 実行ごとの入力検証とFactの保持 |
-| `Http\Router` / `Route` | GET/HEAD経路とIntentの接続、URL値からFactへの明示変換 |
+| `Http\Router` / `Route` | HTTPメソッド・経路とIntentの接続、リクエストからFactへの明示変換 |
 | `Http\Request` / `Response` / `Json` | HTTP境界での入力、JSON応答、基本エラーの表現 |
 | `Console\Command` / `Generator` | 機能・ページの名前からひな形を作る開発用CLI |
+| `Console\Adapter` / `CommandRoute` / `Arguments` | CLI引数・オプションから同じIntentを起動、出力・終了コードの変換 |
+| `Database\Connection` | 遅延PDO接続、プリペアドSQL、同じ接続でのEffectトランザクション |
 | `ConstraintDefinition` / `Decision` | 制約の依存契約と実行時の許可・拒否 |
 | `Outcome` / `Effects\EffectBuffer` | Factと副作用の要求を分けて実行単位で収集 |
 | `Effects\EffectExecutor` / `TransactionManager` | 副作用の順序、実行とトランザクション境界 |
@@ -32,11 +34,16 @@ HTTPやCLIはIntentへの入口として扱い、アプリケーションの実�
 
 HTTP境界は独立したアダプターとして実装する。
 Intent、Operation、PlannerはHTTP型に依存しない。
-現在はGET/HEADのJSON APIとHTML応答を扱い、認証・認可の条件はConstraintとして組み込める。
+HTTPの各メソッド、JSON・フォーム本文とHTML応答を扱い、認証・認可の条件はConstraintとして組み込める。
 認証方式自体とセッションは別のアダプターの責務とする。
 Routeの出力コールバックにより、Intentの結果を利用側でResponseへ変換できる。
 ページのひな形は通常のPHPテンプレートを使い、表示値をHTMLエスケープする。
 生成コマンドは明示登録用のファイルを作り、既存アプリへの自動登録やディレクトリ探索は行わない。
+
+業務CLIも同じApplicationを使用し、引数をFactへ変換する。HTTP・CLIのアダプターのコンパイルでは
+読み込み済みの生成PHP計画を維持する。DB接続は明示登録したConnection単位で初回SQL・PDO利用時に開く。
+ConnectionをTransactionManagerとして指定するとEffect書き込みを同じ接続へまとめる。
+接続設定を生成計画へ保存せず、コンパイル時のDB接続も要求しない。詳細は [adapters.md](adapters.md) を参照。
 
 Factは通常のPHPオブジェクトで、専用のインターフェースを要求しない。
 型はクラス名／インターフェース名で識別し、リフレクションで正規化する。

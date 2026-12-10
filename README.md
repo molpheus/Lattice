@@ -6,9 +6,9 @@
 Intentに必要な入力と最終出力を宣言すると、Plannerが必要なOperationを逆引きし、同期実行します。
 HTTP、MVC、ORM、DIコンテナには依存しません。
 
-現在は **Phase 3までの実行エンジンに、基本HTTPアダプターを追加した段階** です。
+現在は **Phase 4まで実装済み** です。
 依存検証、PHPコード生成・永続キャッシュ、Constraint、Effect、トランザクション、シミュレーションと
-GET/HEADのJSON/HTML応答を備えています。業務Intentを起動するCLIアダプターは未実装です。
+HTTP・CLI・JSON・PDO接続のアダプターを備えています。同じIntentをHTTPとCLIから実行できます。
 開発用CLIから機能・ページのひな形を生成できます。
 
 ## 実行環境
@@ -22,6 +22,7 @@ php examples/profile.php
 php tests/run.php
 php tests/compiler.php
 php tests/phase3.php
+php tests/phase4.php
 php tests/benchmarks.php
 php tests/http.php
 php tests/console.php
@@ -45,6 +46,10 @@ docker run --rm --mount "type=bind,source=$PWD,target=/app,readonly" --workdir /
 初回は公式PHPイメージをダウンロードします。
 2026年12月3日にDocker Engine 29.5.2／Linux・PHP 8.2.36で、38件のテスト、
 全PHPファイルの構文検査、サンプルのAlice・BobのJSON出力を確認しました。
+
+Phase 4ではWindows・DockerのLinux/PHP 8.2の両方で全テストを確認しています。
+SQLiteの確定・ロールバック、生成済みプランによる実HTTP通信（JSON・フォーム・HEAD・エラー応答）と
+同じプランを使うCLI実行も確認しています。詳しいAPIは [docs/adapters.md](docs/adapters.md) を参照してください。
 
 ## 使い方
 
@@ -239,20 +244,40 @@ $http->get('/users/{id}')
         return new UserId((int) $id);
     });
 $http->compile();
-$http->handle(Request::fromGlobals())->send();
+$http->handleGlobals()->send();
 ```
 
-結果はJSONへ変換します。HEADにも対応し、存在しない経路は404、GET/HEAD以外のメソッドは
-405（Allow付き）、入力変換やIntent入力の不備は422、制約の拒否は403、予期しない例外は詳細を隠して500を返します。
+結果はJSONへ変換します。GET/HEAD・POST・PUT・PATCH・DELETE・OPTIONSに対応します。
+存在しない経路は404、未登録メソッドは405（Allow付き）、入力変換やIntent入力の不備は422、
+制約の拒否は403、予期しない例外は詳細を隠して500を返します。
 経路の定義不備は `compile()` で検出できます。`handle()` の初回にも自動コンパイルします。
-同じ形のGET経路の重複と、Intent入力に一致しないバインドを拒否します。
+同じ形でメソッドが重なる経路と、Intent入力に一致しないバインドを拒否します。
 
 `->output(static fn (ResultType $result): Response => ...)` を指定すると、Intentの結果から
 HTMLなどの独自レスポンスを生成できます。指定しなければJSONを返します。
 
-このアダプターはGET/HEADのJSON/HTML用の最小実装です。POST本文の解析、セッション、
-認証・認可の判定をConstraintで組み込めます。認証方式そのもの、CORS、CSRF、レート制限、
-任意のエラー応答のカスタマイズは未実装です。
+`->input(Fact::class, $mapper)` でRequest全体からFactを生成し、JSON・URLエンコード形式の本文、
+クエリ・ヘッダーを明示的に変換できます。本文の既定上限は1 MiBです。
+`->status(201)` で既定JSON応答のステータスを指定し、`onError()` でエラー応答を変更できます。
+認証・認可の判定はConstraintで組み込めます。認証方式そのもの、セッション、multipart、
+CORS、CSRF、レート制限は提供しません。
+
+### CLI・DBとの接続
+
+```sh
+php bin/lattice run --bootstrap=examples/console.php number:double 21
+# {"value":42}
+php bin/lattice run --bootstrap=examples/console.php number:double 21 --negate
+# {"value":-42}
+php bin/lattice run --bootstrap=examples/console.php number:double --help
+php -S 127.0.0.1:8080 examples/http.php
+```
+
+CLIは引数・オプションをFactへ変換し、成功を終了コード0、入力不備を2、制約拒否を3、
+実行失敗を1で返します。`Database\Connection` は初回利用時にPDO接続を開き、プリペアドSQLを実行します。
+同じConnectionをリソースとTransactionManagerへ登録すると、Effectの書き込みをまとめて確定・取消できます。
+DB利用時はPDOと対象DBのドライバーが必要です。ORM、マイグレーション、自動再試行は含みません。
+HTTP・CLI・DBの設定例と契約は [docs/adapters.md](docs/adapters.md) を参照してください。
 
 ### Contextと実行エラー
 
@@ -267,6 +292,7 @@ Operationにリクエスト固有の状態を保存せず、Factを変更しな�
 - `CacheException`：生成計画の欠落、不一致、破損、書き込み失敗
 - `ConstraintViolation`：制約の拒否。HTTPでは理由を隠して403を返す
 - `EffectException`：ハンドラーの不足、副作用やトランザクションの失敗
+- `DatabaseException`：PDO接続・SQL実行の失敗（元の例外を保持）
 
 Operation内の例外はそのまま呼び出し元に伝わり、後続の処理と宣言された副作用は実行しません。
 Effectハンドラーの失敗はEffectExceptionに包み、元の例外を保持します。
@@ -281,7 +307,7 @@ PHPメソッド内の任意のI/Oを禁止する仕組みはありません。�
 | Phase 1 | Intent、Fact、Operation、Context、明示登録、同期実行 | 実装済み |
 | Phase 2 | 依存検証、計画キャッシュ、PHPコード生成 | 実装済み（ビルドCLI・永続化・変更検出を含む） |
 | Phase 3 | Constraint、Effect、トランザクション、シミュレーション | 実装済み（PDOトランザクションとOutbox書き込み例を含む） |
-| Phase 4 | HTTP、CLI、JSON、DBアダプター | HTTP GET/HEAD・JSON・基本エラー応答を実装。CLI・DBは未実装 |
+| Phase 4 | HTTP、CLI、JSON、DBアダプター | 実装済み（本文解析、業務CLI、遅延PDO接続、エラー応答を含む） |
 | Phase 5 | テンプレート生成、Inspector、Mermaid、静的解析、変更影響の検出 | テンプレート生成と計画のステップ参照を実装。その他は未実装 |
 | Phase 6 | 非同期I/O、ワーカー、分散実行 | 未実装 |
 
