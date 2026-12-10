@@ -31,6 +31,7 @@ HTTPやCLIはIntentへの入口として扱い、アプリケーションの実�
 | `Outcome` / `Effects\EffectBuffer` | Factと副作用の要求を分けて実行単位で収集 |
 | `Effects\EffectExecutor` / `TransactionManager` | 副作用の順序、実行とトランザクション境界 |
 | `Testing\Simulation` | 制約を適用し、Effectを実行せず結果を検証 |
+| `Inspection\Inspector` / `Sources` | 登録グラフの静的検証、Mermaid出力、契約・ソース変更の影響検出 |
 
 HTTP境界は独立したアダプターとして実装する。
 Intent、Operation、PlannerはHTTP型に依存しない。
@@ -90,6 +91,13 @@ PHPメソッド内の任意の書き込みを言語レベルで阻止するも�
 詳細は [constraints-effects.md](constraints-effects.md) を参照。
 
 ## 配布と実行基盤の拡張
+
+Phase 5のInspectorは登録定義から独立した値のスナップショットを作る。IntentごとにPlannerで検証し、
+一つのIntentの不備で他のIntentの診断を中断しない。Operation・Constraint・Effectを呼ばず、
+Applicationが保持する計画も置き換えない。可視化では型依存と制約依存を分け、共有Factを一つのノードにする。
+ソースのハッシュと型契約の差分から影響するIntentを求める。動的なEffectは、Outcomeを持つIntentについて
+登録ハンドラー全体を候補にする。任意のPHP呼び出し・外部データまで完全に追跡する解析とはしない。
+詳細は [inspection.md](inspection.md) を参照。
 
 当面は `lattice/kernel` 一つにまとめ、コアの契約が安定した段階でcontracts、compiler、
 effects、http、console、worker、testing、inspectorへの分割を検討する。

@@ -6,10 +6,10 @@
 Intentに必要な入力と最終出力を宣言すると、Plannerが必要なOperationを逆引きし、同期実行します。
 HTTP、MVC、ORM、DIコンテナには依存しません。
 
-現在は **Phase 4まで実装済み** です。
+現在は **Phase 5まで実装済み** です。
 依存検証、PHPコード生成・永続キャッシュ、Constraint、Effect、トランザクション、シミュレーションと
 HTTP・CLI・JSON・PDO接続のアダプターを備えています。同じIntentをHTTPとCLIから実行できます。
-開発用CLIから機能・ページのひな形を生成できます。
+開発用CLIから機能・ページのひな形を生成し、依存グラフの検査・可視化・変更影響の確認ができます。
 
 ## 実行環境
 
@@ -23,6 +23,7 @@ php tests/run.php
 php tests/compiler.php
 php tests/phase3.php
 php tests/phase4.php
+php tests/inspection.php
 php tests/benchmarks.php
 php tests/http.php
 php tests/console.php
@@ -308,7 +309,7 @@ PHPメソッド内の任意のI/Oを禁止する仕組みはありません。�
 | Phase 2 | 依存検証、計画キャッシュ、PHPコード生成 | 実装済み（ビルドCLI・永続化・変更検出を含む） |
 | Phase 3 | Constraint、Effect、トランザクション、シミュレーション | 実装済み（PDOトランザクションとOutbox書き込み例を含む） |
 | Phase 4 | HTTP、CLI、JSON、DBアダプター | 実装済み（本文解析、業務CLI、遅延PDO接続、エラー応答を含む） |
-| Phase 5 | テンプレート生成、Inspector、Mermaid、静的解析、変更影響の検出 | テンプレート生成と計画のステップ参照を実装。その他は未実装 |
+| Phase 5 | テンプレート生成、Inspector、Mermaid、静的解析、変更影響の検出 | 実装済み（登録グラフの静的検証、契約・ソース差分を含む） |
 | Phase 6 | 非同期I/O、ワーカー、分散実行 | 未実装 |
 
 設計方針と拡張上の注意は [docs/design.md](docs/design.md) を参照してください。
@@ -339,6 +340,24 @@ php bin/lattice make:page UserList --path=/users --title="ユーザー一覧" --
 既存の生成先を上書きせず、`--dry-run` ではファイルを書き込みません。
 Composer経由でインストールしたプロジェクトでは `php vendor/bin/lattice ...` を利用できます。
 詳細は [docs/generators.md](docs/generators.md) を参照してください。
+
+## Inspector・依存グラフ・変更影響
+
+```sh
+php bin/lattice inspect --bootstrap=examples/bootstrap.php
+php bin/lattice inspect number.double --bootstrap=examples/bootstrap.php --format=mermaid
+php bin/lattice check --bootstrap=examples/bootstrap.php --format=json
+php bin/lattice snapshot --bootstrap=examples/bootstrap.php --output=before.json
+php bin/lattice impact --bootstrap=examples/bootstrap.php --baseline=before.json
+php bin/lattice impact --bootstrap=examples/bootstrap.php --changed=examples/bootstrap.php
+```
+
+Operation・Constraint・Effectを呼ばずに、登録済みグラフを解析します。
+Intentごとの実行順、共有Fact、リソース、制約を表示し、依存の不足・循環・曖昧性などをまとめて報告します。
+スナップショットは型契約とソースのハッシュを記録し、Intentの追加・削除や変更ファイルの影響を比較できます。
+既存の生成済みプランは保持し、通常のIntent実行経路に検査処理を追加しません。
+PHPファイルの任意の制御フローや環境変数・DBの値までは解析しません。
+手順と検出範囲は [docs/inspection.md](docs/inspection.md) を参照してください。
 
 ## 応答速度の計測
 

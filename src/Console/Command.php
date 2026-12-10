@@ -16,6 +16,10 @@ Lattice development commands
 Usage:
   php bin/lattice build [--bootstrap=bootstrap.php] [--output=generated/plans.php]
   php bin/lattice run [--bootstrap=console.php] [--] <command> [arguments/options]
+  php bin/lattice inspect [intent] [--bootstrap=bootstrap.php] [--format=text|json|mermaid]
+  php bin/lattice check [--bootstrap=bootstrap.php] [--format=text|json]
+  php bin/lattice snapshot [--bootstrap=bootstrap.php] [--output=new-snapshot.json]
+  php bin/lattice impact [--bootstrap=bootstrap.php] [--baseline=snapshot.json] [--changed=file] [--format=text|json]
   php bin/lattice make:feature <name> [options]
   php bin/lattice make:page <name> [options]
 
@@ -24,8 +28,8 @@ Examples:
   php bin/lattice make:page Dashboard --title="ダッシュボード"
 
 Options:
-  --bootstrap=<file> Application returning PHP file (build only)
-  --output=<file>    Generated plan file (build only)
+  --bootstrap=<file> Application returning PHP file (run expects Console Adapter)
+  --output=<file>    Generated plan or new inspection snapshot file
   --directory=<path>  Parent output directory (relative to current directory)
                      Default: application/Features or application/Pages
   --namespace=<name> Base namespace (default: App\Features or App\Pages)
@@ -47,6 +51,7 @@ HELP;
                 return (new BuildCommand())->run($arguments);
             }
             if ($command === 'run') { return (new RunCommand())->run($arguments); }
+            if (in_array($command, ['inspect', 'check', 'snapshot', 'impact'], true)) { return (new InspectCommand())->run($command, $arguments); }
             if (!in_array($command, ['make:feature', 'make:page'], true)) {
                 throw new \InvalidArgumentException("Unknown command: {$command}. Use --help.");
             }

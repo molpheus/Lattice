@@ -196,6 +196,18 @@ final class Application
         return $this->plan($intent)->execute(...$inputs);
     }
 
+    /**
+     * Inspect definitions without executing Operations or replacing active plans.
+     * @param list<string> $definitionFiles Additional local configuration sources to track.
+     */
+    public function inspect(?string $root = null, array $definitionFiles = []): \Lattice\Inspection\Inspector
+    {
+        return new \Lattice\Inspection\Inspector(
+            $this->intents, $this->operations, $this->resources, $this->constraints,
+            $this->effectHandlers, $this->transaction, $root ?? (getcwd() ?: '.'), $definitionFiles,
+        );
+    }
+
     private function effectExecutor(): EffectExecutor
     {
         return new EffectExecutor($this->effectHandlers, $this->transaction);
